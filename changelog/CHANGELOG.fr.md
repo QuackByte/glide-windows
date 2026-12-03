@@ -2,6 +2,12 @@
 
 Ce fichier est la traduction française de CHANGELOG.md, qui reste l’original. Il présente les nouveautés de chaque version de Glide pour Windows. Glide affiche les nouvelles entrées une seule fois après une mise à jour, et les notes de chaque version sur GitHub en sont issues.
 
+## 0.12.2 — 2026-12-03
+
+### Modifications
+
+- **Avec la barre supérieure, l’affichage des bureaux n’apparaît plus.** Changer de bureau ou de disposition, ou envoyer une fenêtre ailleurs, affichait les bureaux vers le bas de l’écran, ce que la barre montre déjà. Les écrans sans la barre l’affichent toujours, tout comme la remarque quand une app ne peut pas être plus étroite.
+
 ## 0.12.1 — 2026-12-03
 
 ### Modifications
