@@ -471,13 +471,21 @@ internal sealed class WindowManager : IDisposable
     {
         if (workspace.MinimumLimit is not { } window || !workspace.MinimumWidths.TryGetValue(window, out var minimum)) return;
         var app = Native.AppDescription(Native.ProcessId(Native.Hwnd(window)));
-        Announce(T("{0} has a minimum width of {1} px, so Glide can't make it narrower.", app, (int)Math.Round(minimum)));
+        Announce(T("{0} has a minimum width of {1} px, so Glide can't make it narrower.", app, (int)Math.Round(minimum)), explains: true);
     }
 
-    private void Announce(string message) =>
+    /// <summary>
+    /// The brief display of the workspaces and what happened. A monitor showing the top bar skips
+    /// it, since the bar already says where you are, unless it explains something the bar can't.
+    /// </summary>
+    private void Announce(string message, bool explains = false)
+    {
+        var display = focused ?? displays[0];
+        if (!explains && HasTopBar(display) && display.Device != fullscreenDevice) return;
         WorkspaceAnnounced?.Invoke(new WorkspaceAnnouncement(
             [.. spaces.Occupied.Append(spaces.ActiveIndex).Distinct().Order().Select(i => (i + 1, i == spaces.ActiveIndex))], message,
-            (focused ?? displays[0]).WorkArea));
+            display.WorkArea));
+    }
 
     /// <summary>Monitors left to right, for the monitor shortcuts.</summary>
     private Display? Neighbour(int direction)

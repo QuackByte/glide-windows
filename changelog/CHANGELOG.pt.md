@@ -2,6 +2,12 @@
 
 Novidades de cada versão do Glide para Windows. O Glide mostra as novas entradas uma vez após se atualizar, e as notas de cada versão no GitHub vêm daqui, então escreva para quem usa o Glide. Adicione uma entrada para cada mudança que vale a pena conhecer na próxima versão antes de criar a tag. Esta é uma tradução de CHANGELOG.md, que é o original.
 
+## 0.12.2 — 2026-12-03
+
+### Mudanças
+
+- **Com a barra superior, a exibição dos espaços de trabalho não aparece mais.** Trocar de espaço de trabalho ou de layout, ou enviar uma janela para outro lugar, mostrava os espaços perto da parte inferior da tela, repetindo o que a barra já mostra. Monitores sem a barra continuam mostrando, assim como o aviso quando um app não pode ficar mais estreito.
+
 ## 0.12.1 — 2026-12-03
 
 ### Mudanças

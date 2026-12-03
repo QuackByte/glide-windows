@@ -370,7 +370,7 @@ public sealed partial class SettingsWindow : Window
             Apply();
         });
         Card(T("Dim unfocused windows"), T("Darkens the windows behind the focused one on its monitor, so the focused window stands out."), Row(dimAmount, dim));
-        Card(T("Show workspace numbers when switching"), T("A brief display of the workspaces in use, near the bottom of the screen."),
+        Card(T("Show workspace numbers when switching"), T("A brief display of the workspaces in use, near the bottom of the screen. Not on monitors with the top bar, which already shows them."),
              Toggle(settings.ShowWorkspaceDisplay, on => { settings.ShowWorkspaceDisplay = on; Apply(); }));
 
         Section(T("Administrator"));

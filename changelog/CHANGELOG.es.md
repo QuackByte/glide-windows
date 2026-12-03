@@ -2,6 +2,12 @@
 
 Novedades de cada versión de Glide para Windows. Glide muestra las entradas nuevas una sola vez tras actualizarse, y las notas de cada versión en GitHub salen de aquí. Esta es una traducción de CHANGELOG.md, que es el original.
 
+## 0.12.2 — 2026-12-03
+
+### Cambios
+
+- **Con la barra superior, ya no aparece el aviso de escritorios.** Al cambiar de escritorio, de distribución o al enviar una ventana a otro sitio, se mostraban los escritorios cerca de la parte inferior de la pantalla, repitiendo lo que ya muestra la barra. Los monitores sin la barra lo siguen mostrando, y también el aviso de cuando una app no puede ser más estrecha.
+
 ## 0.12.1 — 2026-12-03
 
 ### Cambios

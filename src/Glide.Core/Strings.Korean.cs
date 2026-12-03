@@ -176,7 +176,7 @@ public static partial class Strings
         ["Dim unfocused windows"] = "포커스가 없는 창 흐리게",
         ["Darkens the windows behind the focused one on its monitor, so the focused window stands out."] = "같은 모니터에서 포커스가 있는 창 뒤의 창을 어둡게 하여 포커스가 있는 창이 돋보이게 합니다.",
         ["Show workspace numbers when switching"] = "전환할 때 워크스페이스 번호 표시",
-        ["A brief display of the workspaces in use, near the bottom of the screen."] = "사용 중인 워크스페이스를 화면 아래쪽에 잠깐 표시합니다.",
+        ["A brief display of the workspaces in use, near the bottom of the screen. Not on monitors with the top bar, which already shows them."] = "사용 중인 워크스페이스를 화면 아래쪽에 잠깐 표시합니다. 상단 바가 있는 모니터에서는 바에 이미 나오므로 표시하지 않습니다.",
         ["Administrator"] = "관리자",
         ["Glide is running as administrator"] = "Glide가 관리자 권한으로 실행 중입니다",
         ["It can tile windows of apps that run as administrator."] = "관리자 권한으로 실행되는 앱의 창도 타일링할 수 있습니다.",

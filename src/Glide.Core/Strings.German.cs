@@ -176,7 +176,7 @@ public static partial class Strings
         ["Dim unfocused windows"] = "Inaktive Fenster abdunkeln",
         ["Darkens the windows behind the focused one on its monitor, so the focused window stands out."] = "Dunkelt die Fenster hinter dem fokussierten auf dessen Monitor ab, damit das fokussierte Fenster hervorsticht.",
         ["Show workspace numbers when switching"] = "Beim Wechseln die Arbeitsbereichsnummern anzeigen",
-        ["A brief display of the workspaces in use, near the bottom of the screen."] = "Zeigt kurz die verwendeten Arbeitsbereiche an, nahe dem unteren Bildschirmrand.",
+        ["A brief display of the workspaces in use, near the bottom of the screen. Not on monitors with the top bar, which already shows them."] = "Zeigt kurz die verwendeten Arbeitsbereiche an, nahe dem unteren Bildschirmrand. Nicht auf Bildschirmen mit der oberen Leiste, die sie bereits zeigt.",
         ["Administrator"] = "Administrator",
         ["Glide is running as administrator"] = "Glide läuft als Administrator",
         ["It can tile windows of apps that run as administrator."] = "Es kann Fenster von Apps kacheln, die als Administrator laufen.",

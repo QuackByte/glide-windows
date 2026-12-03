@@ -174,7 +174,7 @@ public static partial class Strings
         ["Dim unfocused windows"] = "Escurecer as janelas sem foco",
         ["Darkens the windows behind the focused one on its monitor, so the focused window stands out."] = "Escurece as janelas atrás da que está em foco no mesmo monitor, para que ela se destaque.",
         ["Show workspace numbers when switching"] = "Mostrar os números dos espaços de trabalho ao alternar",
-        ["A brief display of the workspaces in use, near the bottom of the screen."] = "Mostra por um instante os espaços de trabalho em uso, perto da parte inferior da tela.",
+        ["A brief display of the workspaces in use, near the bottom of the screen. Not on monitors with the top bar, which already shows them."] = "Mostra por um instante os espaços de trabalho em uso, perto da parte inferior da tela. Não aparece em monitores com a barra superior, que já os mostra.",
         ["Administrator"] = "Administrador",
         ["Glide is running as administrator"] = "O Glide está em execução como administrador",
         ["It can tile windows of apps that run as administrator."] = "Ele pode organizar em mosaico as janelas de apps executados como administrador.",

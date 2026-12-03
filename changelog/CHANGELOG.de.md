@@ -2,6 +2,12 @@
 
 Neuigkeiten in jeder Version von Glide für Windows. Glide zeigt die neuen Einträge einmal nach einem Update an, und die Hinweise zu jedem Release auf GitHub stammen von hier. Dies ist eine Übersetzung von CHANGELOG.md, das Original ist die englische Datei.
 
+## 0.12.2 — 2026-12-03
+
+### Änderungen
+
+- **Mit der oberen Leiste erscheint die Arbeitsbereichsanzeige nicht mehr.** Beim Wechseln des Arbeitsbereichs oder der Anordnung oder beim Verschieben eines Fensters erschienen die Arbeitsbereiche unten auf dem Bildschirm, obwohl die Leiste sie schon zeigt. Bildschirme ohne Leiste zeigen sie weiterhin, ebenso den Hinweis, wenn eine App nicht schmaler werden kann.
+
 ## 0.12.1 — 2026-12-03
 
 ### Änderungen

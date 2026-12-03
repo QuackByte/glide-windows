@@ -176,7 +176,7 @@ public static partial class Strings
         ["Dim unfocused windows"] = "フォーカスのないウィンドウを暗くする",
         ["Darkens the windows behind the focused one on its monitor, so the focused window stands out."] = "同じモニター上で、フォーカスのあるウィンドウの背後にあるウィンドウを暗くして、フォーカスのあるウィンドウを目立たせます。",
         ["Show workspace numbers when switching"] = "切り替え時にワークスペース番号を表示",
-        ["A brief display of the workspaces in use, near the bottom of the screen."] = "使用中のワークスペースを、画面の下部付近に短時間表示します。",
+        ["A brief display of the workspaces in use, near the bottom of the screen. Not on monitors with the top bar, which already shows them."] = "使用中のワークスペースを、画面の下部付近に短時間表示します。トップバーのあるモニターでは、バーに表示されるため表示しません。",
         ["Administrator"] = "管理者",
         ["Glide is running as administrator"] = "Glideは管理者として実行されています",
         ["It can tile windows of apps that run as administrator."] = "管理者として実行されているアプリのウィンドウもタイル表示できます。",

@@ -175,7 +175,7 @@ public static partial class Strings
         ["Dim unfocused windows"] = "调暗未聚焦的窗口",
         ["Darkens the windows behind the focused one on its monitor, so the focused window stands out."] = "调暗同一显示器上聚焦窗口后面的窗口，让聚焦的窗口更突出。",
         ["Show workspace numbers when switching"] = "切换时显示工作区编号",
-        ["A brief display of the workspaces in use, near the bottom of the screen."] = "在屏幕底部附近短暂显示正在使用的工作区。",
+        ["A brief display of the workspaces in use, near the bottom of the screen. Not on monitors with the top bar, which already shows them."] = "在屏幕底部附近短暂显示正在使用的工作区。显示顶部栏的显示器上不会出现，因为栏中已经显示。",
         ["Administrator"] = "管理员",
         ["Glide is running as administrator"] = "Glide 正以管理员身份运行",
         ["It can tile windows of apps that run as administrator."] = "它可以平铺以管理员身份运行的应用的窗口。",
