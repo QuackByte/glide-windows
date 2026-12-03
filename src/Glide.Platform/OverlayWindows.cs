@@ -24,6 +24,27 @@ public static unsafe class OverlayWindows
         PInvoke.DwmSetWindowAttribute(hwnd, (DWMWINDOWATTRIBUTE)33, &round, sizeof(int));
     }
 
+    /// <summary>
+    /// Takes off the frame a borderless WinUI window still has (a dialog frame), which Windows draws
+    /// as a light hairline around it, plainly visible on a dark or translucent bar.
+    /// </summary>
+    public static void HideBorder(nint window)
+    {
+        var hwnd = new HWND((void*)window);
+        var style = (WINDOW_STYLE)(uint)PInvoke.GetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE);
+        var frameless = style & ~(WINDOW_STYLE.WS_DLGFRAME | WINDOW_STYLE.WS_BORDER | WINDOW_STYLE.WS_THICKFRAME);
+        if (frameless != style)
+        {
+            PInvoke.SetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_STYLE, (int)(uint)frameless);
+            PInvoke.SetWindowPos(hwnd, HWND.Null, 0, 0, 0, 0,
+                SET_WINDOW_POS_FLAGS.SWP_FRAMECHANGED | SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE
+                | SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+        }
+        // Windows 11's own border too. DWMWA_BORDER_COLOR = 34; DWMWA_COLOR_NONE = 0xFFFFFFFE.
+        var none = 0xFFFFFFFEu;
+        PInvoke.DwmSetWindowAttribute(hwnd, (DWMWINDOWATTRIBUTE)34, &none, sizeof(uint));
+    }
+
     /// <summary>Moves a window to <paramref name="frame"/> (screen pixels) just above <paramref name="window"/> in z-order, without activating it.</summary>
     public static void PlaceAbove(nint overlay, Rect frame, WindowId window)
     {

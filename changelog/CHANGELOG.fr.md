@@ -2,6 +2,14 @@
 
 Ce fichier est la traduction française de CHANGELOG.md, qui reste l’original. Il présente les nouveautés de chaque version de Glide pour Windows. Glide affiche les nouvelles entrées une seule fois après une mise à jour, et les notes de chaque version sur GitHub en sont issues.
 
+## 0.12.1 — 2026-12-03
+
+### Modifications
+
+- **Une barre supérieure plus nette.** La ligne claire autour a disparu, les coins des surlignages suivent ceux de la barre et les éléments sont plus rapprochés. La disposition s’affiche sous forme d’icône, les limites de Claude en deux petites barres, les débits réseau prennent moins de place et l’app au premier plan porte le nom que lui donne Windows (« Terminal », et non « Windows Terminal Host »).
+- **Dans la disposition en mosaïque, la carte de la barre montre vos fenêtres** telles qu’elles sont placées à l’écran, celle qui a le focus surlignée, au lieu d’une rangée de colonnes.
+- **Les fiches du processeur et de la mémoire montrent les apps qui en utilisent le plus avec des barres,** comme celle de Claude.
+
 ## 0.12.0 — 2026-12-03
 
 ### Nouveautés

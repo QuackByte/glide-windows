@@ -2,6 +2,14 @@
 
 Neuigkeiten in jeder Version von Glide für Windows. Glide zeigt die neuen Einträge einmal nach einem Update an, und die Hinweise zu jedem Release auf GitHub stammen von hier. Dies ist eine Übersetzung von CHANGELOG.md, das Original ist die englische Datei.
 
+## 0.12.1 — 2026-12-03
+
+### Änderungen
+
+- **Eine aufgeräumtere obere Leiste.** Die helle Linie drumherum ist weg, die Ecken der Hervorhebungen folgen denen der Leiste, und die Elemente rücken näher zusammen. Die Anordnung erscheint als Symbol, Claudes Limits als zwei kleine Balken, die Netzwerkgeschwindigkeit braucht weniger Platz, und die App im Vordergrund trägt den Namen, den Windows ihr gibt („Terminal“ statt „Windows Terminal Host“).
+- **In der gekachelten Anordnung zeigt die Karte der Leiste deine Kacheln** so, wie sie auf dem Bildschirm liegen, die fokussierte hervorgehoben, statt einer Reihe von Spalten.
+- **Die Karten für CPU und Arbeitsspeicher zeigen die Apps mit der höchsten Nutzung mit Balken,** wie die Claude-Karte.
+
 ## 0.12.0 — 2026-12-03
 
 ### Neu
