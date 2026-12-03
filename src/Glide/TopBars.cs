@@ -57,6 +57,12 @@ internal sealed class TopBars(GlideHost host)
     private double zoom = 1;
     /// <summary>The live items' latest text, tooltip and icon, so a bar drawn between ticks starts with them.</summary>
     private readonly Dictionary<TopBarItem, (string? Text, string? Tip, Color? Color, string? Glyph)> live = [];
+    /// <summary>
+    /// Windows 11 rounds the bar's corners by 8. Everything highlighted inside it (the workspace,
+    /// a hovered button) keeps the same gap from every edge and the radius that's left, so the
+    /// corners run parallel.
+    /// </summary>
+    private const double BarRadius = 8, Inset = 4, InnerRadius = BarRadius - Inset;
     private static readonly Color amber = Color.FromArgb(255, 0xE8, 0x9B, 0x00), red = Color.FromArgb(255, 0xE8, 0x11, 0x23);
 
     public void Show(IReadOnlyList<TopBar> bars)
@@ -133,7 +139,7 @@ internal sealed class TopBars(GlideHost host)
         var grid = new Grid
         {
             RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light,
-            Padding = new Thickness(4, 2, 10, 2),
+            Padding = new Thickness(Inset),
             ColumnSpacing = 14,
             Background = style.Translucent ? new SolidColorBrush(Colors.Transparent) : new SolidColorBrush(palette.Background),
             ColumnDefinitions =
@@ -375,7 +381,7 @@ internal sealed class TopBars(GlideHost host)
         Content = content,
         Padding = new Thickness(8, 0, 8, 0),
         VerticalAlignment = VerticalAlignment.Stretch,
-        CornerRadius = new CornerRadius(5),
+        CornerRadius = new CornerRadius(InnerRadius),
         BorderThickness = new Thickness(0),
         Background = new SolidColorBrush(Colors.Transparent),
     };
