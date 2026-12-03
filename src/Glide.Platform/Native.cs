@@ -176,19 +176,50 @@ internal static unsafe class Native
 
     public static string? ExecutableName(uint pid) => ExecutablePath(pid) is { } path ? Path.GetFileName(path) : null;
 
-    /// <summary>The app's name as its executable describes itself ("Notepad"), else the file name.</summary>
+    /// <summary>
+    /// The app's name as people know it: a Store app's own name ("Terminal", "Notepad"), else how
+    /// its executable describes itself, else its file name; never with ".exe".
+    /// </summary>
     public static string AppDescription(uint pid)
     {
+        if (PackagedAppName(pid) is { } packaged) return packaged;
         if (ExecutablePath(pid) is not { } path) return "";
         try
         {
-            var description = System.Diagnostics.FileVersionInfo.GetVersionInfo(path).FileDescription;
-            if (!string.IsNullOrWhiteSpace(description)) return description;
+            var description = System.Diagnostics.FileVersionInfo.GetVersionInfo(path).FileDescription?.Trim();
+            if (!string.IsNullOrWhiteSpace(description))
+                return description.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? description[..^4] : description;
         }
         catch (IOException)
         {
         }
         return Path.GetFileNameWithoutExtension(path);
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetApplicationUserModelId(nint process, ref uint length, char[]? id);
+
+    /// <summary>The name Windows shows for a Store (packaged) app; null for other apps.</summary>
+    private static string? PackagedAppName(uint pid)
+    {
+        var process = PInvoke.OpenProcess(PROCESS_ACCESS_RIGHTS.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        if (process.IsNull) return null;
+        try
+        {
+            uint length = 256;
+            var id = new char[length];
+            if (GetApplicationUserModelId((nint)process.Value, ref length, id) != 0 || length == 0) return null;
+            var name = Windows.ApplicationModel.AppInfo.GetFromAppUserModelId(new string(id, 0, (int)length - 1)).DisplayInfo.DisplayName;
+            return string.IsNullOrWhiteSpace(name) ? null : name;
+        }
+        catch (Exception e) when (e is COMException or ArgumentException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+        finally
+        {
+            PInvoke.CloseHandle(process);
+        }
     }
 
     public static string? ExecutablePath(uint pid)

@@ -684,7 +684,17 @@ internal sealed class WindowManager : IDisposable
                 var focusedColumn = strip.FocusedWindow is { } focusedWindow && strip.Location(focusedWindow) is (int column, _) ? column : -1;
 
                 IReadOnlyList<(WindowId, bool, bool)> columns = [];
-                if (items.Contains(TopBarItem.Minimap))
+                IReadOnlyList<(WindowId, Rect, bool)> tiles = [];
+                if (items.Contains(TopBarItem.Minimap) && workspace.Layout == LayoutMode.Tiled)
+                {
+                    // Tiled: the tiles where they are, as shares of the screen (0…1).
+                    var view = workspace.Viewport;
+                    tiles = [.. workspace.Placements()
+                        .Where(p => p.Visibility == Visibility.Visible && view.Width > 0 && view.Height > 0)
+                        .Select(p => (p.Window, new Rect(Math.Round((p.Frame.X - view.X) / view.Width, 3), Math.Round((p.Frame.Y - view.Y) / view.Height, 3),
+                                                         Math.Round(p.Frame.Width / view.Width, 3), Math.Round(p.Frame.Height / view.Height, 3)), p.Window == strip.FocusedWindow))];
+                }
+                else if (items.Contains(TopBarItem.Minimap))
                 {
                     var onScreen = workspace.Placements()
                         .Where(p => p.Visibility is Visibility.Visible or Visibility.Partial && !hidden.Contains(p.Window))
@@ -700,7 +710,13 @@ internal sealed class WindowManager : IDisposable
                 var app = items.Contains(TopBarItem.FocusedApp) && strip.FocusedWindow is { } shown ? AppTitle(shown) : null;
                 bars.Add(new TopBar(display.Device, frame, display.Monitor.Scale, style,
                     [.. (settings.TopBarEmptyWorkspaces ? Enumerable.Range(0, set.Workspaces.Count) : set.Occupied.Append(set.ActiveIndex).Distinct().Order()).Select(i => (i + 1, i == set.ActiveIndex, set.Workspaces[i].Strip.Windows.Count))],
-                    columns, windows, layout, display == (focused ?? displays[0]), app));
+                    columns, windows, layout, display == (focused ?? displays[0]), app)
+                {
+                    Tiles = tiles,
+                    Mode = workspace.Layout,
+                    TiledColumns = workspace.TiledColumns,
+                    Aspect = workspace.Viewport.Height > 0 ? Math.Round(workspace.Viewport.Width / workspace.Viewport.Height, 2) : 16 / 9.0,
+                });
             }
         }
         var key = string.Join("|", bars.Select(b => $"{b.Frame}{b.Content}"));
@@ -1661,7 +1677,14 @@ public sealed record TopBar(string Device, Rect Frame, double Scale, TopBarStyle
                             IReadOnlyList<(WindowId Window, string Title, bool Focused)> Windows,
                             string Layout, bool IsFocused, string? FocusedApp)
 {
+    /// <summary>In the tiled layout, each tile as a share of the screen (0…1), for the map; empty when scrolling.</summary>
+    public IReadOnlyList<(WindowId Window, Rect Frame, bool Focused)> Tiles { get; init; } = [];
+    public LayoutMode Mode { get; init; }
+    public int TiledColumns { get; init; }
+    /// <summary>The screen's width over its height, for drawing the tiles' map in its shape.</summary>
+    public double Aspect { get; init; } = 16 / 9.0;
+
     /// <summary>Everything the bar draws, for telling whether it needs drawing again (the frame aside).</summary>
     public string Content =>
-        $"{Device};{Style};{string.Join(",", Workspaces)};{string.Join(",", Columns)};{string.Join(",", Windows)};{Layout};{IsFocused};{FocusedApp}";
+        $"{Device};{Style};{string.Join(",", Workspaces)};{string.Join(",", Columns)};{string.Join(",", Tiles)};{string.Join(",", Windows)};{Layout};{Mode};{TiledColumns};{Aspect};{IsFocused};{FocusedApp}";
 }

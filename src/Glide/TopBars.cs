@@ -31,7 +31,12 @@ internal sealed class TopBars(GlideHost host)
         public (bool Translucent, bool Dark)? Backdrop { get; set; }
         /// <summary>The live items' text, updated in place every couple of seconds.</summary>
         public Dictionary<TopBarItem, (TextBlock Text, FontIcon? Icon, FrameworkElement Root)> Live { get; } = [];
+        /// <summary>The Claude item's two limit bars (5-hour, weekly), when it's shown.</summary>
+        public List<MiniBar> ClaudeBars { get; } = [];
     }
+
+    /// <summary>A thin bar with its percentage, for a limit in the bar itself.</summary>
+    private sealed record MiniBar(FrameworkElement Root, Border Fill, TextBlock Text, double Width);
 
     /// <summary>One theme's colors. Set by hand rather than from the app's theme resources, since a bar can be dark in a light app.</summary>
     private sealed record Palette(Color Background, Color Text, Color Secondary, Color Faint, bool Dark);
@@ -63,6 +68,8 @@ internal sealed class TopBars(GlideHost host)
     /// corners run parallel.
     /// </summary>
     private const double BarRadius = 8, Inset = 4, InnerRadius = BarRadius - Inset;
+    /// <summary>Between the bar's groups (workspaces, the map, the icons…), the same everywhere.</summary>
+    private const double GroupSpacing = 8;
     private static readonly Color amber = Color.FromArgb(255, 0xE8, 0x9B, 0x00), red = Color.FromArgb(255, 0xE8, 0x11, 0x23);
 
     public void Show(IReadOnlyList<TopBar> bars)
@@ -140,7 +147,7 @@ internal sealed class TopBars(GlideHost host)
         {
             RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light,
             Padding = new Thickness(Inset),
-            ColumnSpacing = 14,
+            ColumnSpacing = GroupSpacing,
             Background = style.Translucent ? new SolidColorBrush(Colors.Transparent) : new SolidColorBrush(palette.Background),
             ColumnDefinitions =
             {
@@ -150,13 +157,16 @@ internal sealed class TopBars(GlideHost host)
             },
         };
 
-        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Stretch };
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = GroupSpacing, VerticalAlignment = VerticalAlignment.Stretch };
         foreach (var item in style.Shown(0))
         {
             switch (item)
             {
                 case TopBarItem.Workspaces:
                     left.Children.Add(Workspaces(bar, palette, accent, onAccent));
+                    break;
+                case TopBarItem.Minimap when bar.Tiles.Count > 0:
+                    left.Children.Add(TileMap(bar, palette, accent));
                     break;
                 case TopBarItem.Minimap when bar.Columns.Count > 0:
                     left.Children.Add(Minimap(bar, palette, accent));
@@ -165,8 +175,13 @@ internal sealed class TopBars(GlideHost host)
                     left.Children.Add(WindowIcons(bar, palette));
                     break;
                 case TopBarItem.Layout when bar.Layout.Length > 0:
-                    var layout = FlatButton(Label(bar.Layout, palette.Secondary));
-                    ToolTipService.SetToolTip(layout, GlideAction.ToggleLayout.Title());
+                    // An icon of the layout, and the number of columns when tiled; the words are in the tooltip.
+                    var layoutContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, VerticalAlignment = VerticalAlignment.Center };
+                    layoutContent.Children.Add(LayoutIcon(bar.Mode, palette));
+                    if (bar.Mode == LayoutMode.Tiled) layoutContent.Children.Add(Label(bar.TiledColumns.ToString(Culture), palette.Secondary));
+                    var layout = FlatButton(layoutContent);
+                    ToolTipService.SetToolTip(layout, $"{bar.Layout}\n{GlideAction.ToggleLayout.Title()}");
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(layout, bar.Layout);
                     var device = bar.Device;
                     layout.Click += (_, _) => host.ToggleLayoutOn(device);
                     left.Children.Add(layout);
@@ -183,7 +198,8 @@ internal sealed class TopBars(GlideHost host)
             grid.Children.Add(app);
         }
 
-        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, VerticalAlignment = VerticalAlignment.Stretch };
+        // The live items are buttons with room of their own around their text: little more is needed between them.
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, VerticalAlignment = VerticalAlignment.Stretch };
         shown.Live.Clear();
         foreach (var item in style.Shown(2))
         {
@@ -230,6 +246,13 @@ internal sealed class TopBars(GlideHost host)
                     if (ClaudeIcon(14 * zoom) is { } claudeIcon) claudeContent.Children.Add(claudeIcon);
                     else claudeContent.Children.Add(Label("Claude", palette.Secondary));
                     claudeContent.Children.Add(text);
+                    shown.ClaudeBars.Clear();
+                    for (var i = 0; i < 2; i++)
+                    {
+                        var limit = NewMiniBar(palette);
+                        shown.ClaudeBars.Add(limit);
+                        claudeContent.Children.Add(limit.Root);
+                    }
                     var claudeButton = FlatButton(claudeContent);
                     claudeButton.Click += (_, _) => GlideHost.OpenLink("https://claude.ai/settings/usage");
                     element = claudeButton;
@@ -265,6 +288,7 @@ internal sealed class TopBars(GlideHost host)
             ToolTipService.SetToolTip(element, tip);
             shown.Live[item] = (text, icon, element);
             ShowLive(shown.Live[item], item);
+            if (item == TopBarItem.ClaudeUsage) ShowClaudeBars(shown, palette);
             right.Children.Add(element);
         }
         Grid.SetColumn(right, 2);
@@ -315,6 +339,58 @@ internal sealed class TopBars(GlideHost host)
         return map;
     }
 
+    /// <summary>The tiled layout in small, in the screen's shape: each tile where it is, the focused one in the highlight color. A click goes there.</summary>
+    private Canvas TileMap(TopBar bar, Palette palette, Color accent)
+    {
+        var height = 16 * zoom;
+        var width = Math.Round(height * Math.Clamp(bar.Aspect, 1, 3.6));
+        var map = new Canvas { Width = width, Height = height, VerticalAlignment = VerticalAlignment.Center };
+        // The focused tile last, so it's on top when tiles overlap (full screen).
+        foreach (var (window, frame, focused) in bar.Tiles.OrderBy(t => t.Focused))
+        {
+            var tile = new Border
+            {
+                Width = Math.Max(frame.Width * width - 1.5, 2),
+                Height = Math.Max(frame.Height * height - 1.5, 2),
+                CornerRadius = new CornerRadius(2),
+                Background = new SolidColorBrush(focused ? accent : palette.Secondary),
+                Opacity = focused ? 1 : 0.55,
+            };
+            Canvas.SetLeft(tile, frame.X * width);
+            Canvas.SetTop(tile, frame.Y * height);
+            tile.Tapped += (_, _) => host.GoTo(window);
+            map.Children.Add(tile);
+        }
+        return map;
+    }
+
+    /// <summary>Scrolling: a strip of columns running off both sides. Tiled: a half and two quarters, as the spiral starts.</summary>
+    private Canvas LayoutIcon(LayoutMode mode, Palette palette)
+    {
+        var size = 14 * zoom;
+        var icon = new Canvas { Width = size, Height = size, VerticalAlignment = VerticalAlignment.Center };
+        void Block(double x, double y, double w, double h, double opacity = 1)
+        {
+            var block = new Border { Width = w * size, Height = h * size, CornerRadius = new CornerRadius(1.5), Background = new SolidColorBrush(palette.Secondary), Opacity = opacity };
+            Canvas.SetLeft(block, x * size);
+            Canvas.SetTop(block, y * size);
+            icon.Children.Add(block);
+        }
+        if (mode == LayoutMode.Tiled)
+        {
+            Block(0, 0.1, 0.46, 0.8);
+            Block(0.54, 0.1, 0.46, 0.36);
+            Block(0.54, 0.54, 0.46, 0.36);
+        }
+        else
+        {
+            Block(0, 0.2, 0.2, 0.6, 0.5);
+            Block(0.28, 0.1, 0.44, 0.8);
+            Block(0.8, 0.2, 0.2, 0.6, 0.5);
+        }
+        return icon;
+    }
+
     private StackPanel WindowIcons(TopBar bar, Palette palette)
     {
         var icons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
@@ -341,20 +417,16 @@ internal sealed class TopBars(GlideHost host)
                 yield return T("{0}%", 100);
                 break;
             case TopBarItem.Network:
-                yield return $"↓{TopBarItems.Compact(888.8e6)}B/s  ↑{TopBarItems.Compact(888.8e6)}B/s";
+                yield return $"↓{TopBarItems.Compact(888.8e6)} ↑{TopBarItems.Compact(888.8e6)}";
                 break;
             case TopBarItem.ClaudeUsage:
-                yield return T("5h {0}% · week {1}%", 100, 100);
                 yield return T("{0} tokens", TopBarItems.Compact(888.8e6));
                 break;
             case TopBarItem.Clock:
-                // Every month and weekday, at a late two-digit time.
-                for (var day = 0; day < 12; day++)
-                {
-                    var when = new DateTime(2026, day + 1, 28, 23, 58, 0).AddDays(day % 7);
-                    yield return $"{when.ToString("ddd d MMM", Culture)}   {when.ToString("t", Culture)}";
-                    yield return $"{when.ToString("ddd d MMM", Culture)}   {when.AddHours(-11).ToString("t", Culture)}";
-                }
+                // Today's date (the bars are drawn again when it changes) at the widest times.
+                var today = DateTime.Today;
+                yield return ClockText(today.AddHours(23).AddMinutes(58));
+                yield return ClockText(today.AddHours(12).AddMinutes(58));
                 break;
         }
     }
@@ -457,13 +529,28 @@ internal sealed class TopBars(GlideHost host)
         if (Wanted(TopBarItem.Clock))
         {
             var now = DateTime.Now;
-            Set(TopBarItem.Clock, $"{now.ToString("ddd d MMM", Culture)}   {now.ToString("t", Culture)}");
+            // A new day may be wider or narrower ("lun 1 dic" after "dom 30 nov"): size the clock for it.
+            if (clockDay != now.Date)
+            {
+                var redraw = clockDay is not null;
+                clockDay = now.Date;
+                if (redraw)
+                {
+                    foreach (var shown in windows) shown.Bar = null;
+                    Show(current);
+                }
+            }
+            Set(TopBarItem.Clock, ClockText(now));
         }
         if (Wanted(TopBarItem.Volume)) RefreshVolume();
         if (Wanted(TopBarItem.NowPlaying)) _ = RefreshMediaAsync();
         if (Wanted(TopBarItem.ClaudeUsage) && (ticks % 30 == 0 || !live.ContainsKey(TopBarItem.ClaudeUsage))) RefreshClaude();
         ticks++;
     }
+
+    private DateTime? clockDay;
+
+    private static string ClockText(DateTime when) => $"{when.ToString("ddd d MMM", Culture)}  {when.ToString("t", Culture)}";
 
     /// <summary>A percentage with its icon; the tooltip says what it is.</summary>
     private void Percent(TopBarItem item, double? value, Func<double, string> tip, string glyph) =>
@@ -480,7 +567,7 @@ internal sealed class TopBars(GlideHost host)
             _ => Glyphs.Network,
         };
         var rates = network.Kind is not null && network.DownloadRate is { } down && network.UploadRate is { } up
-            ? $"↓{TopBarItems.Compact(down)}B/s  ↑{TopBarItems.Compact(up)}B/s"
+            ? $"↓{TopBarItems.Compact(down)} ↑{TopBarItems.Compact(up)}"
             : "";
         Set(TopBarItem.Network, rates, NetworkText(network), glyph: glyph);
     }
@@ -546,20 +633,58 @@ internal sealed class TopBars(GlideHost host)
     private void ShowClaude(ClaudeUsage.Snapshot usage)
     {
         claudeUsage = usage;
-        string? text = null;
-        Color? color = null;
-        if (usage.Plan is { } plan)
+        // With the plan's limits, two bars say it all ("" shows the item with no text); else today's tokens.
+        string? text = usage.Plan is { } plan && (plan.FiveHour ?? plan.Week) is not null ? ""
+            : usage.Today is { } today ? T("{0} tokens", TopBarItems.Compact(today.Total))
+            : null;
+        Set(TopBarItem.ClaudeUsage, text);
+        foreach (var shown in windows)
+            if (shown.Bar is { } bar) ShowClaudeBars(shown, IsDark(bar.Style.Theme) ? darkPalette : lightPalette);
+    }
+
+    /// <summary>The 5-hour and weekly limits as bars, amber from 75% and red from 90%.</summary>
+    private void ShowClaudeBars(Shown shown, Palette palette)
+    {
+        if (shown.ClaudeBars.Count < 2) return;
+        var plan = claudeUsage?.Plan;
+        ClaudePlan.Limit?[] limits = [plan?.FiveHour, plan?.Week];
+        for (var i = 0; i < 2; i++)
         {
-            var five = plan.FiveHour;
-            var week = plan.Week;
-            text = five is not null && week is not null ? T("5h {0}% · week {1}%", Math.Round(five.Used), Math.Round(week.Used))
-                : five is not null ? T("5h {0}%", Math.Round(five.Used))
-                : week is not null ? T("Week {0}%", Math.Round(week.Used))
-                : null;
-            color = Severity(plan.MostUsed);
+            var bar = shown.ClaudeBars[i];
+            if (limits[i] is not { } limit)
+            {
+                bar.Root.Visibility = Visibility.Collapsed;
+                continue;
+            }
+            bar.Root.Visibility = Visibility.Visible;
+            var color = Severity(limit.Used) ?? palette.Secondary;
+            bar.Fill.Width = Math.Max(limit.Used / 100 * bar.Width, limit.Used > 0 ? 2 : 0);
+            bar.Fill.Background = new SolidColorBrush(color);
+            bar.Text.Text = T("{0}%", Math.Round(limit.Used));
+            bar.Text.Foreground = new SolidColorBrush(Severity(limit.Used) ?? palette.Secondary);
         }
-        if (usage.Today is { } today) text ??= T("{0} tokens", TopBarItems.Compact(today.Total));
-        Set(TopBarItem.ClaudeUsage, text, color: color);
+    }
+
+    private MiniBar NewMiniBar(Palette palette)
+    {
+        var width = 26 * zoom;
+        var fill = new Border { HorizontalAlignment = HorizontalAlignment.Left, CornerRadius = new CornerRadius(2), Width = 0 };
+        var track = new Grid
+        {
+            Width = width,
+            Height = 4 * zoom,
+            CornerRadius = new CornerRadius(2),
+            Background = new SolidColorBrush(palette.Faint),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        track.Children.Add(fill);
+        var text = Label("", palette.Secondary);
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(text, FontNumeralAlignment.Tabular);
+        text.MinWidth = Width(T("{0}%", 100), text);
+        var root = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
+        root.Children.Add(track);
+        root.Children.Add(text);
+        return new MiniBar(root, fill, text, width);
     }
 
     private static Color? Severity(double used) => used >= 90 ? red : used >= 75 ? amber : null;
@@ -583,24 +708,59 @@ internal sealed class TopBars(GlideHost host)
             case TopBarItem.Cpu:
                 // The first reading only starts the count; the next tick fills it in.
                 if (topCpu is null) topCpu = processes.TopCpu(3) is { Count: > 0 } first ? first : null;
-                return TopApps(item, topCpu?.Select(a => (a.App, T("{0}%", Math.Round(a.Percent, a.Percent < 10 ? 1 : 0)))));
+                return TopApps(item, Glyphs.Cpu, topCpu?.Select(a => (a.App, T("{0}%", Math.Round(a.Percent, a.Percent < 10 ? 1 : 0)), a.Percent / 100)), palette);
             case TopBarItem.Memory:
                 topMemory ??= processes.TopMemory(3);
-                return TopApps(item, topMemory.Select(a => (a.App, TopBarItems.Compact(a.Bytes) + "B")));
+                var total = (double)Math.Max(GC.GetGCMemoryInfo().TotalAvailableMemoryBytes, 1);
+                return TopApps(item, Glyphs.Memory, topMemory.Select(a => (a.App, TopBarItems.Compact(a.Bytes) + "B", a.Bytes / total)), palette);
             default:
                 return Tip(item);
         }
     }
 
-    /// <summary>The item's tooltip, then the apps using it most.</summary>
-    private string TopApps(TopBarItem item, IEnumerable<(string App, string Amount)>? apps)
+    /// <summary>A card like Claude's: the figure, then the apps using the most, each with its share as a bar.</summary>
+    private StackPanel TopApps(TopBarItem item, string glyph, IEnumerable<(string App, string Amount, double Share)>? apps, Palette palette)
     {
-        var lines = new List<string> { Tip(item), "", T("Using the most:") };
-        if (apps is null) lines.Add(T("Measuring…"));
-        else lines.AddRange(apps.Select(a => $"{a.App}   {a.Amount}"));
-        lines.Add("");
-        lines.Add(T("Click to open Task Manager."));
-        return string.Join("\n", lines);
+        var card = Card();
+        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        header.Children.Add(new FontIcon { FontFamily = new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"), Glyph = glyph, FontSize = 16, Foreground = new SolidColorBrush(palette.Text) });
+        header.Children.Add(CardLine(live.GetValueOrDefault(item).Tip ?? item.Title(), palette.Text, strong: true));
+        card.Children.Add(header);
+        card.Children.Add(CardLine(T("Using the most:"), palette.Secondary, top: 6));
+        if (apps is null) card.Children.Add(CardLine(T("Measuring…"), palette.Secondary));
+        else
+        {
+            foreach (var (app, amount, share) in apps)
+            {
+                card.Children.Add(Row(CardLine(app, palette.Text), CardLine(amount, palette.Secondary), top: 6));
+                card.Children.Add(new ProgressBar { Minimum = 0, Maximum = 1, Value = Math.Clamp(share, 0, 1), Height = 4, MinHeight = 4 });
+            }
+        }
+        card.Children.Add(CardLine(T("Click to open Task Manager."), palette.Secondary, top: 10));
+        return card;
+    }
+
+    private static StackPanel Card() => new() { Spacing = 4, MinWidth = 260, MaxWidth = 360, Padding = new Thickness(2, 4, 2, 4) };
+
+    private static TextBlock CardLine(string text, Color color, bool strong = false, double top = 0) => new()
+    {
+        Text = text,
+        Foreground = new SolidColorBrush(color),
+        FontWeight = strong ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, top, 0, 0),
+    };
+
+    /// <summary>A name on the left and a figure on the right.</summary>
+    private static Grid Row(TextBlock name, TextBlock figure, double top = 0)
+    {
+        var row = new Grid { Margin = new Thickness(0, top, 0, 0), ColumnSpacing = 12, ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } } };
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        name.TextWrapping = TextWrapping.NoWrap;
+        row.Children.Add(name);
+        Grid.SetColumn(figure, 1);
+        row.Children.Add(figure);
+        return row;
     }
 
     /// <summary>Where a click on a figure goes.</summary>
@@ -632,42 +792,30 @@ internal sealed class TopBars(GlideHost host)
     /// </summary>
     private StackPanel ClaudeCard(ClaudeUsage.Snapshot usage, Palette palette)
     {
-        var card = new StackPanel { Spacing = 4, MinWidth = 260, MaxWidth = 360, Padding = new Thickness(2, 4, 2, 4) };
-        TextBlock Line(string text, Color color, bool strong = false, double top = 0) => new()
-        {
-            Text = text,
-            Foreground = new SolidColorBrush(color),
-            FontWeight = strong ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, top, 0, 0),
-        };
+        var card = Card();
 
         var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         if (ClaudeIcon(18) is { } icon) header.Children.Add(icon);
         var plan = usage.Subscription is { Length: > 0 } subscription
             ? T("Claude {0} plan", char.ToUpperInvariant(subscription[0]) + subscription[1..])
             : TopBarItem.ClaudeUsage.Title();
-        header.Children.Add(Line(plan, palette.Text, strong: true));
+        header.Children.Add(CardLine(plan, palette.Text, strong: true));
         card.Children.Add(header);
 
         if (usage.Plan is { } limits)
         {
             foreach (var limit in limits.Limits)
             {
-                var row = new Grid { Margin = new Thickness(0, 8, 0, 0), ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } } };
-                row.Children.Add(Line(LimitName(limit.Window), palette.Text));
-                var used = Line(T("{0}% used", Math.Round(limit.Used)), Severity(limit.Used) ?? palette.Secondary);
-                Grid.SetColumn(used, 1);
-                row.Children.Add(used);
-                card.Children.Add(row);
+                card.Children.Add(Row(CardLine(LimitName(limit.Window), palette.Text),
+                                      CardLine(T("{0}% used", Math.Round(limit.Used)), Severity(limit.Used) ?? palette.Secondary), top: 8));
                 var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = limit.Used, Height = 4, MinHeight = 4 };
                 if (Severity(limit.Used) is { } warning) bar.Foreground = new SolidColorBrush(warning);
                 card.Children.Add(bar);
                 if (limit.ResetsAt is { } resets)
-                    card.Children.Add(Line(T("Resets in {0} · {1}", Remaining(resets), Resets(resets)), palette.Secondary));
+                    card.Children.Add(CardLine(T("Resets in {0} · {1}", Remaining(resets), Resets(resets)), palette.Secondary));
             }
             if (limits.ExtraUsage is { Enabled: true } extra)
-                card.Children.Add(Line(extra.Used is { } share ? T("Extra usage: {0}% of your monthly limit", Math.Round(share)) : T("Extra usage is on"),
+                card.Children.Add(CardLine(extra.Used is { } share ? T("Extra usage: {0}% of your monthly limit", Math.Round(share)) : T("Extra usage is on"),
                                        palette.Secondary, top: 8));
         }
         else
@@ -679,21 +827,21 @@ internal sealed class TopBars(GlideHost host)
                 ClaudeUsage.PlanState.Unavailable => T("Your plan's limits aren't available right now."),
                 _ => null,
             };
-            if (why is not null) card.Children.Add(Line(why, palette.Secondary, top: 6));
+            if (why is not null) card.Children.Add(CardLine(why, palette.Secondary, top: 6));
         }
 
         if (usage.Today is var (total, input, output, writes, reads) && total > 0)
         {
-            card.Children.Add(Line(T("Today in Claude Code"), palette.Text, strong: true, top: 10));
-            card.Children.Add(Line(T("{0} tokens in, {1} out", TopBarItems.Compact(input), TopBarItems.Compact(output)), palette.Secondary));
-            card.Children.Add(Line(T("{0} cache written, {1} cache read", TopBarItems.Compact(writes), TopBarItems.Compact(reads)), palette.Secondary));
+            card.Children.Add(CardLine(T("Today in Claude Code"), palette.Text, strong: true, top: 10));
+            card.Children.Add(CardLine(T("{0} tokens in, {1} out", TopBarItems.Compact(input), TopBarItems.Compact(output)), palette.Secondary));
+            card.Children.Add(CardLine(T("{0} cache written, {1} cache read", TopBarItems.Compact(writes), TopBarItems.Compact(reads)), palette.Secondary));
             if (usage.Sessions > 0)
-                card.Children.Add(Line(usage.Sessions == 1 ? T("1 session") : T("{0} sessions", usage.Sessions), palette.Secondary));
+                card.Children.Add(CardLine(usage.Sessions == 1 ? T("1 session") : T("{0} sessions", usage.Sessions), palette.Secondary));
             foreach (var (model, tokens) in (usage.Models ?? []).Take(3))
             {
                 var row = new Grid { ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } } };
-                row.Children.Add(Line(ClaudeUsageTally.ModelName(model), palette.Secondary));
-                var count = Line(T("{0} tokens", TopBarItems.Compact(tokens)), palette.Secondary);
+                row.Children.Add(CardLine(ClaudeUsageTally.ModelName(model), palette.Secondary));
+                var count = CardLine(T("{0} tokens", TopBarItems.Compact(tokens)), palette.Secondary);
                 Grid.SetColumn(count, 1);
                 row.Children.Add(count);
                 card.Children.Add(row);
@@ -701,7 +849,7 @@ internal sealed class TopBars(GlideHost host)
         }
 
         var footer = usage.PlanReadAt is { } read ? T("Updated {0}", read.ToLocalTime().ToString("t", Culture)) + " · " : "";
-        card.Children.Add(Line(footer + T("Click to open your usage page."), palette.Secondary, top: 10));
+        card.Children.Add(CardLine(footer + T("Click to open your usage page."), palette.Secondary, top: 10));
         return card;
     }
 
@@ -757,7 +905,8 @@ internal sealed class TopBars(GlideHost host)
             icon.Glyph = glyph ?? "";
             icon.Visibility = glyph is null ? Visibility.Collapsed : Visibility.Visible;
         }
-        target.Visibility = text is null || text.Length == 0 && glyph is null ? Visibility.Collapsed : Visibility.Visible;
+        // Empty text shows the item with just its icon (muted volume) or its own parts (Claude's bars); null hides it.
+        target.Visibility = text is null || text.Length == 0 && glyph is null && item != TopBarItem.ClaudeUsage ? Visibility.Collapsed : Visibility.Visible;
         // An open tooltip follows along: text in place, Claude's card drawn again.
         if (ToolTipService.GetToolTip(target) is ToolTip { IsOpen: true } open)
             open.Content = TipContent(item, IsDarkElement(open) ? darkPalette : lightPalette);

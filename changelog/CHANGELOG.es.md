@@ -2,6 +2,14 @@
 
 Novedades de cada versión de Glide para Windows. Glide muestra las entradas nuevas una sola vez tras actualizarse, y las notas de cada versión en GitHub salen de aquí. Esta es una traducción de CHANGELOG.md, que es el original.
 
+## 0.12.1 — 2026-12-03
+
+### Cambios
+
+- **Una barra superior más limpia.** Ya no tiene la línea clara alrededor, las esquinas de los resaltados siguen las de la barra y los elementos están más juntos. La distribución se muestra como un icono, los límites de Claude como dos barras pequeñas, la velocidad de red ocupa menos y la app en primer plano aparece con el nombre que le da Windows («Terminal», no «Windows Terminal Host»).
+- **En la distribución en mosaico, el mapa de la barra muestra tus ventanas** tal como están colocadas en la pantalla, con la enfocada resaltada, en lugar de una fila de columnas.
+- **Las tarjetas de CPU y memoria muestran las apps que más usan con barras,** como la de Claude.
+
 ## 0.12.0 — 2026-12-03
 
 ### Novedades

@@ -2,6 +2,14 @@
 
 What's new in each version of Glide for Windows. Glide shows the new entries once after it updates, and each release's notes on GitHub come from here, so write for people using Glide. Add an entry for every change worth knowing about under the next version before tagging it, and translate it in each file of `changelog/` (`CHANGELOG.es.md`, `CHANGELOG.fr.md` and so on, same versions, sections and links): Glide shows the notes in its own language, and a test checks they match this file. The GitHub notes stay English.
 
+## 0.12.1 — 2026-12-03
+
+### Changes
+
+- **A cleaner top bar.** The light line around it is gone, the highlights' corners follow the bar's, and the items sit closer together. The layout shows as an icon, Claude's limits as two small bars, network speeds take less room, and the app in front goes by the name Windows shows for it ("Terminal", not "Windows Terminal Host").
+- **In the tiled layout, the bar's map shows your tiles** as they're laid out on the screen, with the focused one highlighted, instead of a row of columns.
+- **The CPU and memory hover cards show the busiest apps with bars,** like the Claude card.
+
 ## 0.12.0 — 2026-12-03
 
 ### New
