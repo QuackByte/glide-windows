@@ -177,6 +177,7 @@ internal sealed unsafe class TrayIcon : IDisposable
                        count == 1 ? T("⚠ 1 Shortcut Left to Windows") : T("⚠ {0} Shortcuts Left to Windows", count));
             }
             if (update is not null) Append(menu, text, UpdateCommand, T("Install Glide {0}", update));
+            Append(menu, text, ActionCommand(GlideAction.ResetGlide), T("Reset Glide"));
             Append(menu, text, WhatsNewCommand, T("What's New"));
             Append(menu, text, ReportProblemCommand, T("Report a Problem…"));
             Append(menu, MENU_ITEM_FLAGS.MF_SEPARATOR, 0, null);
@@ -240,6 +241,14 @@ internal sealed unsafe class TrayIcon : IDisposable
         var old = icon;
         icon = IconRenderer.Render(workspace, inUse, enabled, LightTaskbar());
         if (!old.IsNull) PInvoke.DestroyIcon(old);
+    }
+
+    /// <summary>Puts the icon back from scratch, in case Explorer lost it without saying so.</summary>
+    public void Recreate()
+    {
+        if (added) PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_DELETE, Data());
+        added = false;
+        Add();
     }
 
     private void Add()

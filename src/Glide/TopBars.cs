@@ -1,0 +1,803 @@
+using System.Net.NetworkInformation;
+using Glide.Core;
+using Glide.Platform;
+using Microsoft.UI;
+using Microsoft.UI.Composition;
+using Microsoft.UI.Composition.SystemBackdrops;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Windows.Graphics;
+using Windows.UI;
+using static Glide.Core.Strings;
+using Visibility = Microsoft.UI.Xaml.Visibility;
+
+namespace Glide;
+
+/// <summary>
+/// The bar on each monitor, with what Settings › Top bar picks: workspaces, a map of the columns,
+/// window icons, the layout, the app in front, and live figures (media, Claude Code, CPU…).
+/// Columns tile beside it. It never takes focus.
+/// </summary>
+internal sealed class TopBars(GlideHost host)
+{
+    private sealed class Shown(Window window, nint handle)
+    {
+        public Window Window { get; } = window;
+        public nint Handle { get; } = handle;
+        public TopBar? Bar { get; set; }
+        /// <summary>The backdrop in use: translucent, and dark or light.</summary>
+        public (bool Translucent, bool Dark)? Backdrop { get; set; }
+        /// <summary>The live items' text, updated in place every couple of seconds.</summary>
+        public Dictionary<TopBarItem, (TextBlock Text, FontIcon? Icon, FrameworkElement Root)> Live { get; } = [];
+    }
+
+    /// <summary>One theme's colors. Set by hand rather than from the app's theme resources, since a bar can be dark in a light app.</summary>
+    private sealed record Palette(Color Background, Color Text, Color Secondary, Color Faint, bool Dark);
+
+    private static readonly Palette darkPalette = new(Color.FromArgb(255, 0x20, 0x20, 0x20), Colors.White, Color.FromArgb(0xC8, 255, 255, 255), Color.FromArgb(0x30, 255, 255, 255), true);
+    private static readonly Palette lightPalette = new(Color.FromArgb(255, 0xF3, 0xF3, 0xF3), Color.FromArgb(255, 0x1A, 0x1A, 0x1A), Color.FromArgb(0xA0, 0, 0, 0), Color.FromArgb(0x24, 0, 0, 0), false);
+
+    private readonly List<Shown> windows = [];
+    private readonly SystemStats stats = new();
+    private readonly NowPlaying media = new();
+    private readonly ClaudeUsage claude = new();
+    private IReadOnlyList<TopBar> current = [];
+    private DispatcherQueueTimer? liveTimer;
+    private int ticks;
+    private bool claudeRefreshing;
+    private bool? systemDark;
+    private ClaudeUsage.Snapshot? claudeUsage;
+    private ProcessUsage processes = new();
+    /// <summary>The busiest apps, read while the CPU or memory hover card is open.</summary>
+    private IReadOnlyList<(string App, double Percent)>? topCpu;
+    private IReadOnlyList<(string App, long Bytes)>? topMemory;
+    /// <summary>The bar's size against the usual one, for text and icons; set while drawing a bar.</summary>
+    private double zoom = 1;
+    /// <summary>The live items' latest text, tooltip and icon, so a bar drawn between ticks starts with them.</summary>
+    private readonly Dictionary<TopBarItem, (string? Text, string? Tip, Color? Color, string? Glyph)> live = [];
+    private static readonly Color amber = Color.FromArgb(255, 0xE8, 0x9B, 0x00), red = Color.FromArgb(255, 0xE8, 0x11, 0x23);
+
+    public void Show(IReadOnlyList<TopBar> bars)
+    {
+        current = bars;
+        while (windows.Count < bars.Count)
+        {
+            var window = new Window();
+            windows.Add(new Shown(window, Overlay.Prepare(window, topmost: false, activates: false)));
+        }
+        for (var i = 0; i < windows.Count; i++)
+        {
+            var shown = windows[i];
+            if (i >= bars.Count)
+            {
+                shown.Window.AppWindow.Hide();
+                shown.Bar = null;
+                continue;
+            }
+            var bar = bars[i];
+            if (shown.Bar is null || shown.Bar.Content != bar.Content) Render(shown, bar);
+            var frame = bar.Frame;
+            if (shown.Bar?.Frame != frame || !shown.Window.AppWindow.IsVisible)
+            {
+                shown.Window.AppWindow.MoveAndResize(new RectInt32((int)frame.X, (int)frame.Y, (int)frame.Width, (int)frame.Height));
+                shown.Window.AppWindow.Show(activateWindow: false);
+            }
+            shown.Bar = bar;
+        }
+        UpdateLiveTimer();
+    }
+
+    public void Close()
+    {
+        liveTimer?.Stop();
+        foreach (var shown in windows) shown.Window.Close();
+        windows.Clear();
+        stats.Dispose();
+    }
+
+    // Drawing
+
+    private bool IsDark(BarTheme theme) => theme switch
+    {
+        BarTheme.Dark => true,
+        BarTheme.Light => false,
+        _ => systemDark ??= SystemIsDark(),
+    };
+
+    private static bool SystemIsDark()
+    {
+        using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+        return key?.GetValue("AppsUseLightTheme") is not int light || light == 0;
+    }
+
+    private void Render(Shown shown, TopBar bar)
+    {
+        var style = bar.Style;
+        var dark = IsDark(style.Theme);
+        var palette = dark ? darkPalette : lightPalette;
+        if (shown.Backdrop != (style.Translucent, dark))
+        {
+            shown.Window.SystemBackdrop = style.Translucent ? new BarBackdrop(dark) : null;
+            shown.Backdrop = (style.Translucent, dark);
+        }
+        zoom = style.Size.Height() / TopBarSize.Medium.Height();
+        var accent = Accent(style);
+        var onAccent = Luminance(accent) > 0.6 ? Color.FromArgb(255, 0, 0, 0) : Colors.White;
+
+        var grid = new Grid
+        {
+            RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light,
+            Padding = new Thickness(4, 2, 10, 2),
+            ColumnSpacing = 14,
+            Background = style.Translucent ? new SolidColorBrush(Colors.Transparent) : new SolidColorBrush(palette.Background),
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                new ColumnDefinition { Width = GridLength.Auto },
+            },
+        };
+
+        var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, VerticalAlignment = VerticalAlignment.Stretch };
+        foreach (var item in style.Shown(0))
+        {
+            switch (item)
+            {
+                case TopBarItem.Workspaces:
+                    left.Children.Add(Workspaces(bar, palette, accent, onAccent));
+                    break;
+                case TopBarItem.Minimap when bar.Columns.Count > 0:
+                    left.Children.Add(Minimap(bar, palette, accent));
+                    break;
+                case TopBarItem.WindowIcons when bar.Windows.Count > 0:
+                    left.Children.Add(WindowIcons(bar, palette));
+                    break;
+                case TopBarItem.Layout when bar.Layout.Length > 0:
+                    var layout = FlatButton(Label(bar.Layout, palette.Secondary));
+                    ToolTipService.SetToolTip(layout, GlideAction.ToggleLayout.Title());
+                    var device = bar.Device;
+                    layout.Click += (_, _) => host.ToggleLayoutOn(device);
+                    left.Children.Add(layout);
+                    break;
+            }
+        }
+        grid.Children.Add(left);
+
+        if (style.Shows(TopBarItem.FocusedApp))
+        {
+            var app = Label(bar.FocusedApp ?? "", bar.IsFocused ? palette.Text : palette.Secondary);
+            app.TextTrimming = TextTrimming.CharacterEllipsis;
+            Grid.SetColumn(app, 1);
+            grid.Children.Add(app);
+        }
+
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, VerticalAlignment = VerticalAlignment.Stretch };
+        shown.Live.Clear();
+        foreach (var item in style.Shown(2))
+        {
+            var text = Label("", palette.Secondary);
+            // The usual color, for going back to after a warning color.
+            text.Tag = text.Foreground;
+            text.MaxWidth = item == TopBarItem.NowPlaying ? 280 : double.PositiveInfinity;
+            // Room for the widest value, with digits all one width, so figures changing don't push the others around.
+            Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(text, FontNumeralAlignment.Tabular);
+            text.MinWidth = WidestText(item).Select(t => Width(t, text)).DefaultIfEmpty(0).Max();
+            text.TextTrimming = TextTrimming.CharacterEllipsis;
+            // Windows' own icon in front of the figure (Claude has its app's icon instead).
+            FontIcon? icon = null;
+            FrameworkElement content = text;
+            if (item != TopBarItem.ClaudeUsage && item != TopBarItem.Clock)
+            {
+                icon = new FontIcon
+                {
+                    FontFamily = new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"),
+                    FontSize = 14 * zoom,
+                    Foreground = new SolidColorBrush(palette.Secondary),
+                    VerticalAlignment = VerticalAlignment.Center,
+                };
+                var withIcon = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+                withIcon.Children.Add(icon);
+                withIcon.Children.Add(text);
+                content = withIcon;
+            }
+            FrameworkElement element = content;
+            switch (item)
+            {
+                case TopBarItem.NowPlaying:
+                    var play = FlatButton(content);
+                    play.Click += async (_, _) =>
+                    {
+                        await media.TogglePlayPauseAsync();
+                        await RefreshMediaAsync();
+                    };
+                    element = play;
+                    break;
+                case TopBarItem.ClaudeUsage:
+                    // Claude's own icon, from the Claude app installed here, in place of the word.
+                    var claudeContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
+                    if (ClaudeIcon(14 * zoom) is { } claudeIcon) claudeContent.Children.Add(claudeIcon);
+                    else claudeContent.Children.Add(Label("Claude", palette.Secondary));
+                    claudeContent.Children.Add(text);
+                    var claudeButton = FlatButton(claudeContent);
+                    claudeButton.Click += (_, _) => GlideHost.OpenLink("https://claude.ai/settings/usage");
+                    element = claudeButton;
+                    break;
+                case TopBarItem.Volume:
+                    var volume = FlatButton(content);
+                    volume.Click += (_, _) =>
+                    {
+                        AudioVolume.ToggleMute();
+                        RefreshVolume();
+                    };
+                    volume.PointerWheelChanged += (_, e) =>
+                    {
+                        var delta = e.GetCurrentPoint(volume).Properties.MouseWheelDelta;
+                        AudioVolume.Nudge(delta > 0 ? 2 : -2);
+                        RefreshVolume();
+                        e.Handled = true;
+                    };
+                    // A right click opens Windows' sound settings.
+                    volume.RightTapped += (_, _) => GlideHost.OpenLink("ms-settings:sound");
+                    element = volume;
+                    break;
+                default:
+                    // The rest open where Windows shows more: Task Manager, Settings, the calendar.
+                    var opens = FlatButton(content);
+                    opens.Click += (_, _) => Open(item);
+                    element = opens;
+                    break;
+            }
+            // One tooltip, filled as it opens: Claude's is a card of its own, and replacing a tooltip would close it.
+            var tip = new ToolTip { RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light };
+            tip.Opened += (_, _) => tip.Content = TipContent(item, palette);
+            ToolTipService.SetToolTip(element, tip);
+            shown.Live[item] = (text, icon, element);
+            ShowLive(shown.Live[item], item);
+            right.Children.Add(element);
+        }
+        Grid.SetColumn(right, 2);
+        grid.Children.Add(right);
+        shown.Window.Content = grid;
+    }
+
+    private StackPanel Workspaces(TopBar bar, Palette palette, Color accent, Color onAccent)
+    {
+        var badges = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3 };
+        foreach (var (number, isActive, count) in bar.Workspaces)
+        {
+            var highlighted = isActive && bar.IsFocused;
+            var color = highlighted ? onAccent : isActive ? palette.Text : palette.Secondary;
+            var text = Label(number.ToString(), color);
+            text.FontWeight = isActive ? Microsoft.UI.Text.FontWeights.Bold : Microsoft.UI.Text.FontWeights.Normal;
+            // Empty workspaces are greyed out.
+            if (count == 0 && !isActive) text.Opacity = 0.35;
+            var badge = FlatButton(text);
+            badge.MinWidth = 30 * zoom;
+            badge.Background = new SolidColorBrush(highlighted ? accent : isActive ? palette.Faint : Colors.Transparent);
+            var description = T("Workspace {0} — {1}", number, count == 1 ? T("1 window") : T("{0} windows", count));
+            ToolTipService.SetToolTip(badge, description);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(badge, description);
+            var device = bar.Device;
+            badge.Click += (_, _) => host.ActivateWorkspace(device, number);
+            badges.Children.Add(badge);
+        }
+        return badges;
+    }
+
+    /// <summary>A block per column: lit while on screen, in the highlight color when focused. A click goes there.</summary>
+    private StackPanel Minimap(TopBar bar, Palette palette, Color accent)
+    {
+        var map = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 3, VerticalAlignment = VerticalAlignment.Center };
+        foreach (var (window, onScreen, focused) in bar.Columns)
+        {
+            var block = new Border
+            {
+                Width = 14 * zoom,
+                Height = 10 * zoom,
+                CornerRadius = new CornerRadius(2),
+                Background = new SolidColorBrush(focused ? accent : onScreen ? palette.Secondary : palette.Faint),
+            };
+            block.Tapped += (_, _) => host.GoTo(window);
+            map.Children.Add(block);
+        }
+        return map;
+    }
+
+    private StackPanel WindowIcons(TopBar bar, Palette palette)
+    {
+        var icons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        foreach (var (window, title, focused) in bar.Windows)
+        {
+            var icon = (UIElement?)IconImages.For(window, 16 * zoom) ?? Label(title.Length > 0 ? title[..1] : "?", palette.Text);
+            var button = FlatButton(icon);
+            button.Padding = new Thickness(5, 0, 5, 0);
+            button.Background = new SolidColorBrush(focused ? palette.Faint : Colors.Transparent);
+            ToolTipService.SetToolTip(button, title.Length > 0 ? title : T("Untitled"));
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, title);
+            button.Click += (_, _) => host.GoTo(window);
+            icons.Children.Add(button);
+        }
+        return icons;
+    }
+
+    /// <summary>The longest each live item's text gets, to keep its room; none for media, whose titles vary anyway.</summary>
+    private static IEnumerable<string> WidestText(TopBarItem item)
+    {
+        switch (item)
+        {
+            case TopBarItem.Cpu or TopBarItem.Memory or TopBarItem.Gpu or TopBarItem.Disk or TopBarItem.Volume or TopBarItem.Battery:
+                yield return T("{0}%", 100);
+                break;
+            case TopBarItem.Network:
+                yield return $"↓{TopBarItems.Compact(888.8e6)}B/s  ↑{TopBarItems.Compact(888.8e6)}B/s";
+                break;
+            case TopBarItem.ClaudeUsage:
+                yield return T("5h {0}% · week {1}%", 100, 100);
+                yield return T("{0} tokens", TopBarItems.Compact(888.8e6));
+                break;
+            case TopBarItem.Clock:
+                // Every month and weekday, at a late two-digit time.
+                for (var day = 0; day < 12; day++)
+                {
+                    var when = new DateTime(2026, day + 1, 28, 23, 58, 0).AddDays(day % 7);
+                    yield return $"{when.ToString("ddd d MMM", Culture)}   {when.ToString("t", Culture)}";
+                    yield return $"{when.ToString("ddd d MMM", Culture)}   {when.AddHours(-11).ToString("t", Culture)}";
+                }
+                break;
+        }
+    }
+
+    /// <summary>How wide a text is in the given text block's font.</summary>
+    private static double Width(string text, TextBlock like)
+    {
+        var probe = new TextBlock { Text = text, FontSize = like.FontSize, FontFamily = like.FontFamily, FontWeight = like.FontWeight };
+        Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(probe, FontNumeralAlignment.Tabular);
+        probe.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        return Math.Ceiling(probe.DesiredSize.Width);
+    }
+
+    private TextBlock Label(string text, Color color) => new()
+    {
+        Text = text,
+        FontSize = 12 * zoom,
+        VerticalAlignment = VerticalAlignment.Center,
+        Foreground = new SolidColorBrush(color),
+    };
+
+    private static Button FlatButton(UIElement content) => new()
+    {
+        Content = content,
+        Padding = new Thickness(8, 0, 8, 0),
+        VerticalAlignment = VerticalAlignment.Stretch,
+        CornerRadius = new CornerRadius(5),
+        BorderThickness = new Thickness(0),
+        Background = new SolidColorBrush(Colors.Transparent),
+    };
+
+    private static Color Accent(TopBarStyle style)
+    {
+        if (style.AccentRgb is { } rgb) return Color.FromArgb(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+        return Application.Current.Resources.TryGetValue("SystemAccentColor", out var color) && color is Color accent ? accent : Color.FromArgb(255, 0, 0x78, 0xD4);
+    }
+
+    private static double Luminance(Color c) => (0.2126 * c.R + 0.7152 * c.G + 0.0722 * c.B) / 255;
+
+    // Live items
+
+    private bool Wanted(TopBarItem item) => current.Any(b => b.Style.Shows(item));
+
+    /// <summary>Live figures every two seconds while a bar shows something live.</summary>
+    private void UpdateLiveTimer()
+    {
+        if (!current.Any(b => b.Style.Items.Any(i => i.IsLive())))
+        {
+            liveTimer?.Stop();
+            return;
+        }
+        if (liveTimer is null)
+        {
+            liveTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+            liveTimer.Interval = TimeSpan.FromSeconds(2);
+            liveTimer.IsRepeating = true;
+            liveTimer.Tick += (_, _) => Tick();
+        }
+        if (!liveTimer.IsRunning)
+        {
+            ticks = 0;
+            Tick();
+            liveTimer.Start();
+        }
+    }
+
+    private void Tick()
+    {
+        // Windows switched between light and dark: draw the bars that follow it again.
+        if (systemDark is { } wasDark && SystemIsDark() != wasDark)
+        {
+            systemDark = null;
+            foreach (var shown in windows) shown.Bar = null;
+            Show(current);
+        }
+
+        var reading = stats.Sample(cpu: Wanted(TopBarItem.Cpu), memory: Wanted(TopBarItem.Memory), gpu: Wanted(TopBarItem.Gpu),
+                                   disk: Wanted(TopBarItem.Disk) && (ticks % 15 == 0 || !live.ContainsKey(TopBarItem.Disk)), network: Wanted(TopBarItem.Network), battery: Wanted(TopBarItem.Battery));
+        // The busiest apps, only while their hover card is open; setting the figures below redraws it.
+        if (TipOpen(TopBarItem.Cpu))
+        {
+            if (processes.TopCpu(3) is { Count: > 0 } busiest) topCpu = busiest;
+        }
+        else if (topCpu is not null)
+        {
+            topCpu = null;
+            processes = new ProcessUsage();
+        }
+        topMemory = TipOpen(TopBarItem.Memory) ? processes.TopMemory(3) : null;
+        Percent(TopBarItem.Cpu, reading.Cpu, v => T("CPU {0}%", v), Glyphs.Cpu);
+        Percent(TopBarItem.Memory, reading.Memory, v => T("Memory {0}%", v), Glyphs.Memory);
+        Percent(TopBarItem.Gpu, reading.Gpu, v => T("GPU {0}%", v), Glyphs.Gpu);
+        if (reading.Disk is { } disk) Percent(TopBarItem.Disk, disk, v => T("Disk {0}%", v), Glyphs.Disk);
+        if (reading.Network is { } network) ShowNetwork(network);
+        if (reading.Battery is { } battery)
+            Set(TopBarItem.Battery, T("{0}%", battery.Percent),
+                battery.Charging ? T("Battery {0}%, charging", battery.Percent) : T("Battery {0}%", battery.Percent),
+                glyph: Glyphs.Battery(battery.Percent, battery.Charging));
+        else Set(TopBarItem.Battery, null);
+        if (Wanted(TopBarItem.Clock))
+        {
+            var now = DateTime.Now;
+            Set(TopBarItem.Clock, $"{now.ToString("ddd d MMM", Culture)}   {now.ToString("t", Culture)}");
+        }
+        if (Wanted(TopBarItem.Volume)) RefreshVolume();
+        if (Wanted(TopBarItem.NowPlaying)) _ = RefreshMediaAsync();
+        if (Wanted(TopBarItem.ClaudeUsage) && (ticks % 30 == 0 || !live.ContainsKey(TopBarItem.ClaudeUsage))) RefreshClaude();
+        ticks++;
+    }
+
+    /// <summary>A percentage with its icon; the tooltip says what it is.</summary>
+    private void Percent(TopBarItem item, double? value, Func<double, string> tip, string glyph) =>
+        Set(item, value is { } percent ? T("{0}%", Math.Round(percent)) : null, value is { } shown ? tip(Math.Round(shown)) : null, glyph: glyph);
+
+    private void ShowNetwork(SystemStats.Connection network)
+    {
+        var glyph = network.Kind switch
+        {
+            null => Glyphs.Offline,
+            NetworkInterfaceType.Wireless80211 => Glyphs.WiFi,
+            NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet or NetworkInterfaceType.FastEthernetT
+                or NetworkInterfaceType.FastEthernetFx or NetworkInterfaceType.Ethernet3Megabit => Glyphs.Ethernet,
+            _ => Glyphs.Network,
+        };
+        var rates = network.Kind is not null && network.DownloadRate is { } down && network.UploadRate is { } up
+            ? $"↓{TopBarItems.Compact(down)}B/s  ↑{TopBarItems.Compact(up)}B/s"
+            : "";
+        Set(TopBarItem.Network, rates, NetworkText(network), glyph: glyph);
+    }
+
+    private static string NetworkText(SystemStats.Connection network)
+    {
+        var name = network.Kind switch
+        {
+            null => T("Offline"),
+            NetworkInterfaceType.Wireless80211 => T("Wi-Fi"),
+            NetworkInterfaceType.Ethernet or NetworkInterfaceType.GigabitEthernet or NetworkInterfaceType.FastEthernetT
+                or NetworkInterfaceType.FastEthernetFx or NetworkInterfaceType.Ethernet3Megabit => T("Ethernet"),
+            _ => T("Network"),
+        };
+        if (network.Kind is null || network.DownloadRate is not { } down || network.UploadRate is not { } up) return name;
+        return $"{name}  ↓{TopBarItems.Compact(down)}B/s  ↑{TopBarItems.Compact(up)}B/s";
+    }
+
+    private void RefreshVolume()
+    {
+        if (AudioVolume.Current() is not var (percent, muted))
+            Set(TopBarItem.Volume, null);
+        else if (muted)
+            Set(TopBarItem.Volume, "", T("Muted"), glyph: Glyphs.Muted);
+        else
+            Set(TopBarItem.Volume, T("{0}%", percent), T("Volume {0}%", percent), glyph: Glyphs.Volume(percent));
+    }
+
+    private async Task RefreshMediaAsync()
+    {
+        var track = await media.CurrentAsync();
+        Set(TopBarItem.NowPlaying, track is null ? null : $"{track.Title}{(track.Artist is { } artist ? " — " + artist : "")}",
+            glyph: track is { Playing: false } ? Glyphs.Paused : Glyphs.Music);
+    }
+
+    private void RefreshClaude()
+    {
+        if (claudeRefreshing) return;
+        claudeRefreshing = true;
+        var queue = DispatcherQueue.GetForCurrentThread();
+        Task.Run(async () =>
+        {
+            try
+            {
+                await claude.RefreshAsync();
+            }
+            catch (Exception e)
+            {
+                Log.Error("Couldn't read Claude usage", e);
+            }
+            queue.TryEnqueue(() =>
+            {
+                claudeRefreshing = false;
+                ShowClaude(claude.Latest);
+            });
+        });
+    }
+
+    /// <summary>
+    /// The plan's 5-hour and weekly use when Claude Code is signed in, else today's tokens; amber
+    /// from 75% of a limit and red from 90%. Hovering shows <see cref="ClaudeCard"/>.
+    /// </summary>
+    private void ShowClaude(ClaudeUsage.Snapshot usage)
+    {
+        claudeUsage = usage;
+        string? text = null;
+        Color? color = null;
+        if (usage.Plan is { } plan)
+        {
+            var five = plan.FiveHour;
+            var week = plan.Week;
+            text = five is not null && week is not null ? T("5h {0}% · week {1}%", Math.Round(five.Used), Math.Round(week.Used))
+                : five is not null ? T("5h {0}%", Math.Round(five.Used))
+                : week is not null ? T("Week {0}%", Math.Round(week.Used))
+                : null;
+            color = Severity(plan.MostUsed);
+        }
+        if (usage.Today is { } today) text ??= T("{0} tokens", TopBarItems.Compact(today.Total));
+        Set(TopBarItem.ClaudeUsage, text, color: color);
+    }
+
+    private static Color? Severity(double used) => used >= 90 ? red : used >= 75 ? amber : null;
+
+    private static string LimitName(string window) => window switch
+    {
+        "five_hour" => T("5-hour limit"),
+        "seven_day" => T("Weekly limit"),
+        "seven_day_opus" => T("Weekly Opus limit"),
+        "seven_day_sonnet" => T("Weekly Sonnet limit"),
+        var other => char.ToUpperInvariant(other[0]) + other[1..].Replace('_', ' '),
+    };
+
+    /// <summary>What a live item's tooltip shows as it opens.</summary>
+    private object TipContent(TopBarItem item, Palette palette)
+    {
+        switch (item)
+        {
+            case TopBarItem.ClaudeUsage when claudeUsage is { } usage:
+                return ClaudeCard(usage, palette);
+            case TopBarItem.Cpu:
+                // The first reading only starts the count; the next tick fills it in.
+                if (topCpu is null) topCpu = processes.TopCpu(3) is { Count: > 0 } first ? first : null;
+                return TopApps(item, topCpu?.Select(a => (a.App, T("{0}%", Math.Round(a.Percent, a.Percent < 10 ? 1 : 0)))));
+            case TopBarItem.Memory:
+                topMemory ??= processes.TopMemory(3);
+                return TopApps(item, topMemory.Select(a => (a.App, TopBarItems.Compact(a.Bytes) + "B")));
+            default:
+                return Tip(item);
+        }
+    }
+
+    /// <summary>The item's tooltip, then the apps using it most.</summary>
+    private string TopApps(TopBarItem item, IEnumerable<(string App, string Amount)>? apps)
+    {
+        var lines = new List<string> { Tip(item), "", T("Using the most:") };
+        if (apps is null) lines.Add(T("Measuring…"));
+        else lines.AddRange(apps.Select(a => $"{a.App}   {a.Amount}"));
+        lines.Add("");
+        lines.Add(T("Click to open Task Manager."));
+        return string.Join("\n", lines);
+    }
+
+    /// <summary>Where a click on a figure goes.</summary>
+    private static void Open(TopBarItem item)
+    {
+        switch (item)
+        {
+            case TopBarItem.Cpu or TopBarItem.Memory or TopBarItem.Gpu: GlideHost.OpenLink("taskmgr.exe"); break;
+            case TopBarItem.Disk: GlideHost.OpenLink("ms-settings:storagesense"); break;
+            case TopBarItem.Network: GlideHost.OpenLink("ms-settings:network-status"); break;
+            case TopBarItem.Battery: GlideHost.OpenLink("ms-settings:powersleep"); break;
+            case TopBarItem.Clock: GlideHost.OpenCalendar(); break;
+        }
+    }
+
+    /// <summary>Whether any bar has this item's hover card open.</summary>
+    private bool TipOpen(TopBarItem item) =>
+        windows.Any(w => w.Live.TryGetValue(item, out var shown) && ToolTipService.GetToolTip(shown.Root) is ToolTip { IsOpen: true });
+
+    /// <summary>The figure in words ("CPU 12%"), then what the item is about.</summary>
+    private string Tip(TopBarItem item) =>
+        live.GetValueOrDefault(item).Tip is { } tip
+            ? item.Description() is { } description ? tip + "\n" + description : tip
+            : item.Description() ?? item.Title();
+
+    /// <summary>
+    /// The Claude hover card: each limit with a bar and when it resets, extra usage, and today in
+    /// Claude Code (tokens, sessions, models).
+    /// </summary>
+    private StackPanel ClaudeCard(ClaudeUsage.Snapshot usage, Palette palette)
+    {
+        var card = new StackPanel { Spacing = 4, MinWidth = 260, MaxWidth = 360, Padding = new Thickness(2, 4, 2, 4) };
+        TextBlock Line(string text, Color color, bool strong = false, double top = 0) => new()
+        {
+            Text = text,
+            Foreground = new SolidColorBrush(color),
+            FontWeight = strong ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, top, 0, 0),
+        };
+
+        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        if (ClaudeIcon(18) is { } icon) header.Children.Add(icon);
+        var plan = usage.Subscription is { Length: > 0 } subscription
+            ? T("Claude {0} plan", char.ToUpperInvariant(subscription[0]) + subscription[1..])
+            : TopBarItem.ClaudeUsage.Title();
+        header.Children.Add(Line(plan, palette.Text, strong: true));
+        card.Children.Add(header);
+
+        if (usage.Plan is { } limits)
+        {
+            foreach (var limit in limits.Limits)
+            {
+                var row = new Grid { Margin = new Thickness(0, 8, 0, 0), ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } } };
+                row.Children.Add(Line(LimitName(limit.Window), palette.Text));
+                var used = Line(T("{0}% used", Math.Round(limit.Used)), Severity(limit.Used) ?? palette.Secondary);
+                Grid.SetColumn(used, 1);
+                row.Children.Add(used);
+                card.Children.Add(row);
+                var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = limit.Used, Height = 4, MinHeight = 4 };
+                if (Severity(limit.Used) is { } warning) bar.Foreground = new SolidColorBrush(warning);
+                card.Children.Add(bar);
+                if (limit.ResetsAt is { } resets)
+                    card.Children.Add(Line(T("Resets in {0} · {1}", Remaining(resets), Resets(resets)), palette.Secondary));
+            }
+            if (limits.ExtraUsage is { Enabled: true } extra)
+                card.Children.Add(Line(extra.Used is { } share ? T("Extra usage: {0}% of your monthly limit", Math.Round(share)) : T("Extra usage is on"),
+                                       palette.Secondary, top: 8));
+        }
+        else
+        {
+            var why = usage.State switch
+            {
+                ClaudeUsage.PlanState.NotSignedIn => T("Sign in to Claude Code on this PC (run claude, then /login) to see your plan's limits here."),
+                ClaudeUsage.PlanState.SignInExpired => T("Claude Code's sign-in has expired. Open Claude Code to renew it; Glide doesn't renew it itself."),
+                ClaudeUsage.PlanState.Unavailable => T("Your plan's limits aren't available right now."),
+                _ => null,
+            };
+            if (why is not null) card.Children.Add(Line(why, palette.Secondary, top: 6));
+        }
+
+        if (usage.Today is var (total, input, output, writes, reads) && total > 0)
+        {
+            card.Children.Add(Line(T("Today in Claude Code"), palette.Text, strong: true, top: 10));
+            card.Children.Add(Line(T("{0} tokens in, {1} out", TopBarItems.Compact(input), TopBarItems.Compact(output)), palette.Secondary));
+            card.Children.Add(Line(T("{0} cache written, {1} cache read", TopBarItems.Compact(writes), TopBarItems.Compact(reads)), palette.Secondary));
+            if (usage.Sessions > 0)
+                card.Children.Add(Line(usage.Sessions == 1 ? T("1 session") : T("{0} sessions", usage.Sessions), palette.Secondary));
+            foreach (var (model, tokens) in (usage.Models ?? []).Take(3))
+            {
+                var row = new Grid { ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } } };
+                row.Children.Add(Line(ClaudeUsageTally.ModelName(model), palette.Secondary));
+                var count = Line(T("{0} tokens", TopBarItems.Compact(tokens)), palette.Secondary);
+                Grid.SetColumn(count, 1);
+                row.Children.Add(count);
+                card.Children.Add(row);
+            }
+        }
+
+        var footer = usage.PlanReadAt is { } read ? T("Updated {0}", read.ToLocalTime().ToString("t", Culture)) + " · " : "";
+        card.Children.Add(Line(footer + T("Click to open your usage page."), palette.Secondary, top: 10));
+        return card;
+    }
+
+    /// <summary>How long until a limit resets: "2 d 5 h", "3 h 12 min", "8 min".</summary>
+    private static string Remaining(DateTimeOffset when)
+    {
+        var left = when - DateTimeOffset.Now;
+        if (left < TimeSpan.FromMinutes(1)) return T("{0} min", 1);
+        return left.TotalDays >= 1 ? T("{0} d {1} h", (int)left.TotalDays, left.Hours)
+            : left.TotalHours >= 1 ? T("{0} h {1} min", (int)left.TotalHours, left.Minutes)
+            : T("{0} min", (int)Math.Ceiling(left.TotalMinutes));
+    }
+
+    private AppIcon? claudeIcon;
+    private bool claudeIconLooked;
+
+    /// <summary>Claude's icon at the bar's text size, from the Claude app or Claude Code installed here; null when neither is.</summary>
+    private Microsoft.UI.Xaml.Controls.Image? ClaudeIcon(double size = 14)
+    {
+        if (!claudeIconLooked)
+        {
+            claudeIconLooked = true;
+            claudeIcon = ClaudeUsage.AppPath() is { } path ? AppIcons.OfFile(path) : null;
+        }
+        return claudeIcon is null ? null : IconImages.From(claudeIcon, size);
+    }
+
+    /// <summary>When a limit resets: the time today, else the day and time.</summary>
+    private static string Resets(DateTimeOffset when)
+    {
+        var local = when.ToLocalTime();
+        return local.Date == DateTime.Today ? local.ToString("t", Culture) : local.ToString("ddd ", Culture) + local.ToString("t", Culture);
+    }
+
+    /// <summary>Updates a live item on every bar; null hides it (no battery, nothing playing…).</summary>
+    /// <summary>Updates a live item on every bar; null text hides it (no battery, nothing playing…), empty shows just the icon.</summary>
+    private void Set(TopBarItem item, string? text, string? tip = null, Color? color = null, string? glyph = null)
+    {
+        live[item] = (text, tip, color, glyph);
+        foreach (var shown in windows)
+            if (shown.Live.TryGetValue(item, out var shownItem)) ShowLive(shownItem, item);
+    }
+
+    private void ShowLive((TextBlock Text, FontIcon? Icon, FrameworkElement Root) shown, TopBarItem item)
+    {
+        var (block, icon, target) = shown;
+        var (text, tip, color, glyph) = live.GetValueOrDefault(item);
+        block.Text = text ?? "";
+        block.Foreground = color is { } warning ? new SolidColorBrush(warning) : block.Tag as Brush ?? block.Foreground;
+        block.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        if (icon is not null)
+        {
+            icon.Glyph = glyph ?? "";
+            icon.Visibility = glyph is null ? Visibility.Collapsed : Visibility.Visible;
+        }
+        target.Visibility = text is null || text.Length == 0 && glyph is null ? Visibility.Collapsed : Visibility.Visible;
+        // An open tooltip follows along: text in place, Claude's card drawn again.
+        if (ToolTipService.GetToolTip(target) is ToolTip { IsOpen: true } open)
+            open.Content = TipContent(item, IsDarkElement(open) ? darkPalette : lightPalette);
+    }
+
+    /// <summary>Segoe Fluent Icons, the icons Windows itself uses.</summary>
+    private static class Glyphs
+    {
+        public const string Cpu = "\uE950", Memory = "\uEEA0", Gpu = "\uF211", Disk = "\uEDA2";
+        public const string WiFi = "\uE701", Ethernet = "\uE839", Network = "\uE774", Offline = "\uF384";
+        public const string Muted = "\uE74F", Music = "\uE8D6", Paused = "\uE769";
+
+        /// <summary>The speaker with as many waves as the volume.</summary>
+        public static string Volume(int percent) => percent switch { < 34 => "\uE993", < 67 => "\uE994", _ => "\uE995" };
+
+        /// <summary>The battery filled to the nearest tenth, with a plug while charging.</summary>
+        public static string Battery(int percent, bool charging) =>
+            ((char)((charging ? 0xEBAB : 0xEBA0) + Math.Clamp((int)Math.Round(percent / 10.0), 0, 10))).ToString();
+    }
+
+    private static bool IsDarkElement(FrameworkElement element) => element.RequestedTheme == ElementTheme.Dark;
+
+    /// <summary>Acrylic that stays acrylic: the bar is never the active window, and the standard backdrop goes solid when inactive.</summary>
+    private sealed class BarBackdrop(bool dark) : SystemBackdrop
+    {
+        private DesktopAcrylicController? controller;
+
+        protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)
+        {
+            base.OnTargetConnected(target, xamlRoot);
+            controller = new DesktopAcrylicController
+            {
+                TintColor = dark ? Color.FromArgb(255, 0x20, 0x20, 0x20) : Color.FromArgb(255, 0xF3, 0xF3, 0xF3),
+                TintOpacity = 0.35f,
+                LuminosityOpacity = 0.6f,
+            };
+            controller.AddSystemBackdropTarget(target);
+            controller.SetSystemBackdropConfiguration(new SystemBackdropConfiguration
+            {
+                IsInputActive = true,
+                Theme = dark ? SystemBackdropTheme.Dark : SystemBackdropTheme.Light,
+            });
+        }
+
+        protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop target)
+        {
+            base.OnTargetDisconnected(target);
+            controller?.RemoveSystemBackdropTarget(target);
+            controller?.Dispose();
+            controller = null;
+        }
+    }
+}

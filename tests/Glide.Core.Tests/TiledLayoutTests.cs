@@ -1081,9 +1081,36 @@ public class TiledLayoutTests
     }
 
     [Fact]
-    public void CycleTiledColumnsIsLastInTheEnumHasATitleAndAFreeSafeShortcut()
+    public void ToggleTopBarIsLastInTheEnumHasATitleAndAFreeSafeShortcut()
     {
-        Assert.Equal(GlideAction.CycleTiledColumns, GlideActions.All.Max());
+        Assert.Equal(GlideAction.ToggleTopBar, GlideActions.All.Max());
+        Assert.Equal("Show or Hide the Top Bar", GlideAction.ToggleTopBar.Title());
+        Assert.Equal(ActionGroup.General, GlideAction.ToggleTopBar.Group());
+        var combo = Keymap.Defaults[GlideAction.ToggleTopBar];
+        Assert.Equal("Win+Ctrl+B", combo.ToString());
+        Assert.Single(Keymap.Defaults, p => p.Value == combo);
+        Assert.Null(ShortcutPolicy.ReplacedWindowsFeature(combo));
+        Assert.IsType<ShortcutPolicy.Verdict.Ok>(ShortcutPolicy.Evaluate(combo));
+    }
+
+    [Fact]
+    public void ResetGlideHasATitleAndAFreeSafeShortcut()
+    {
+        Assert.Equal(GlideAction.ResetGlide, GlideAction.ToggleTopBar - 1);
+        Assert.Equal(GlideAction.ResetGlide, Enum.Parse<GlideAction>("ResetGlide"));
+        Assert.Equal("Reset Glide", GlideAction.ResetGlide.Title());
+        Assert.Equal(ActionGroup.General, GlideAction.ResetGlide.Group());
+        var combo = Keymap.Defaults[GlideAction.ResetGlide];
+        Assert.Equal("Win+Ctrl+Shift+Backspace", combo.ToString());
+        Assert.Single(Keymap.Defaults, p => p.Value == combo);
+        Assert.Null(ShortcutPolicy.ReplacedWindowsFeature(combo));
+        Assert.IsType<ShortcutPolicy.Verdict.Ok>(ShortcutPolicy.Evaluate(combo));
+    }
+
+    [Fact]
+    public void CycleTiledColumnsHasATitleAndAFreeSafeShortcut()
+    {
+        Assert.Equal(GlideAction.CycleTiledColumns, GlideAction.ResetGlide - 1);
         Assert.Equal(GlideAction.CycleTiledColumns, Enum.Parse<GlideAction>("CycleTiledColumns"));
         Assert.Equal("Switch Between 2 and 3 Columns", GlideAction.CycleTiledColumns.Title());
         Assert.Equal(ActionGroup.Workspaces, GlideAction.CycleTiledColumns.Group());

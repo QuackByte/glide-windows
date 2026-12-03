@@ -54,6 +54,8 @@ public enum GlideAction
     ShowShortcuts,
     ToggleLayout,
     CycleTiledColumns,
+    ResetGlide,
+    ToggleTopBar,
 }
 
 public enum ActionGroup { Focus, Move, Columns, Workspaces, Monitors, General }
@@ -104,6 +106,8 @@ public static class GlideActions
         GlideAction.ShowShortcuts => T("Show All Shortcuts"),
         GlideAction.ToggleLayout => T("Switch Between Scrolling and Tiled"),
         GlideAction.CycleTiledColumns => T("Switch Between 2 and 3 Columns"),
+        GlideAction.ResetGlide => T("Reset Glide"),
+        GlideAction.ToggleTopBar => T("Show or Hide the Top Bar"),
         _ when action.WorkspaceCommand() is ({ } target, var moves) && target is WorkspaceTarget.Index(var index) =>
             moves ? T("Move Window to Workspace {0}", index + 1) : T("Focus Workspace {0}", index + 1),
         _ => action.ToString(),
@@ -127,7 +131,8 @@ public static class GlideActions
             or GlideAction.ConsumeOrExpelLeft or GlideAction.ConsumeOrExpelRight => ActionGroup.Move,
         GlideAction.CycleColumnWidth or GlideAction.CycleColumnWidthBackward or GlideAction.ToggleFullWidth
             or GlideAction.ToggleTabbed or GlideAction.CenterColumn => ActionGroup.Columns,
-        GlideAction.ToggleOverview or GlideAction.ToggleFloating or GlideAction.ToggleTiling or GlideAction.ShowShortcuts => ActionGroup.General,
+        GlideAction.ToggleOverview or GlideAction.ToggleFloating or GlideAction.ToggleTiling or GlideAction.ShowShortcuts
+            or GlideAction.ResetGlide or GlideAction.ToggleTopBar => ActionGroup.General,
         GlideAction.FocusMonitorLeft or GlideAction.FocusMonitorRight or GlideAction.MoveColumnToMonitorLeft
             or GlideAction.MoveColumnToMonitorRight => ActionGroup.Monitors,
         _ => ActionGroup.Workspaces,

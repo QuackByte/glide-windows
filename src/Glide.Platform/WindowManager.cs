@@ -19,7 +19,14 @@ namespace Glide.Platform;
 /// </remarks>
 internal sealed class WindowManager : IDisposable
 {
-    private const nuint AnimationTimer = 1, SettleTimer = 2, WheelTimer = 4, SnapshotTimer = 5, DragTimer = 6;
+    private const nuint AnimationTimer = 1, SettleTimer = 2, WheelTimer = 4, SnapshotTimer = 5, DragTimer = 6, DisplayTimer = 7;
+    /// <summary>
+    /// After a monitor is plugged in or out, Windows keeps moving windows (and apps resize for the new
+    /// scale) for a few seconds, and the taskbar settles the work area late. Glide lays out again at
+    /// these delays after the last change, in milliseconds, so the strips win.
+    /// </summary>
+    private static readonly uint[] displayFollowUps = [400, 1500, 4000];
+    /// <summary>The top bar's height, in pixels at 100% scaling.</summary>
     /// <summary>How far one wheel notch moves the strip, as a share of the screen.</summary>
     private const double NotchFraction = 0.12;
     private static readonly string snapshotPath = Path.Combine(Settings.Directory, "layouts.json");
@@ -108,6 +115,9 @@ internal sealed class WindowManager : IDisposable
 
     /// <summary>The numbers of the workspaces with windows on them on the focused monitor, the active one included.</summary>
     public event Action? WorkspacesInUseChanged;
+
+    /// <summary>Where the top bars go and what they show; an empty list hides them.</summary>
+    public event Action<IReadOnlyList<TopBar>>? TopBarsChanged;
 
     public IReadOnlyList<int> WorkspacesInUse => displays.Count == 0 ? [1] : [.. spaces.Occupied.Append(spaces.ActiveIndex).Distinct().Order().Select(i => i + 1)];
 
@@ -198,6 +208,7 @@ internal sealed class WindowManager : IDisposable
         }
         RefreshTabBars();
         RefreshWorkspacesInUse();
+        RefreshTopBars();
         DrawDimming(target?.Window);
         if (!settings.FocusRing) target = null;
         DrawRing(target, landed);
@@ -342,6 +353,8 @@ internal sealed class WindowManager : IDisposable
         userTiled.Clear();
         hidden.Clear();
         fullscreen.Clear();
+        window.StopTimer(DisplayTimer);
+        RefreshTopBars();
         StateChanged?.Invoke();
     }
 
@@ -377,11 +390,7 @@ internal sealed class WindowManager : IDisposable
             case GlideAction.ToggleOverview:
                 return;
             case GlideAction.ToggleLayout:
-                spaces.Active.ToggleLayout();
-                Log.Info($"Workspace {spaces.ActiveIndex + 1} is now {spaces.Active.Layout}");
-                Layout();
-                FocusActive();
-                Announce(spaces.Active.Layout == LayoutMode.Tiled ? T("Tiled") : T("Scrolling"));
+                ToggleLayout();
                 return;
             case GlideAction.CycleTiledColumns:
                 spaces.Active.CycleTiledColumns();
@@ -649,6 +658,120 @@ internal sealed class WindowManager : IDisposable
         TabBarsChanged?.Invoke(bars);
     }
 
+    private string lastTopBars = "";
+
+    /// <summary>Tells the app where the bars go and what they show: each monitor's workspaces, columns and windows.</summary>
+    private void RefreshTopBars()
+    {
+        var bars = new List<TopBar>();
+        if (IsEnabled && settings.TopBar)
+        {
+            var items = settings.TopBarShows;
+            var style = new TopBarStyle(items, settings.TopBarOrdered, settings.TopBarSize, settings.TopBarTheme, settings.TopBarTranslucent, FocusRingColor());
+            fullscreenDevice = FullscreenDevice();
+            foreach (var display in displays)
+            {
+                // Its room stays kept, so nothing moves when the app leaves full screen.
+                if (!HasTopBar(display) || display.Device == fullscreenDevice) continue;
+                var set = display.Spaces;
+                var workspace = set.Active;
+                var strip = workspace.Strip;
+                var area = display.WorkArea;
+                var gap = set.Settings.Gap;
+                var height = Math.Round(settings.TopBarSize.Height() * display.Monitor.Scale);
+                var y = settings.TopBarPosition == TopBarPosition.Bottom ? area.MaxY - gap - height : area.Y + gap;
+                var frame = new Rect(area.X + gap, y, Math.Max(area.Width - 2 * gap, height), height);
+                var focusedColumn = strip.FocusedWindow is { } focusedWindow && strip.Location(focusedWindow) is (int column, _) ? column : -1;
+
+                IReadOnlyList<(WindowId, bool, bool)> columns = [];
+                if (items.Contains(TopBarItem.Minimap))
+                {
+                    var onScreen = workspace.Placements()
+                        .Where(p => p.Visibility is Visibility.Visible or Visibility.Partial && !hidden.Contains(p.Window))
+                        .Select(p => strip.Location(p.Window)?.Column).OfType<int>().ToHashSet();
+                    columns = [.. strip.Columns.Select((c, i) => (c.FocusedWindow, onScreen.Contains(i), i == focusedColumn))];
+                }
+                IReadOnlyList<(WindowId, string, bool)> windows = items.Contains(TopBarItem.WindowIcons)
+                    ? [.. strip.Windows.Select(w => (w, Native.Title(Native.Hwnd(w)), w == strip.FocusedWindow))]
+                    : [];
+                var layout = items.Contains(TopBarItem.Layout)
+                    ? workspace.Layout == LayoutMode.Tiled ? $"{T("Tiled")} · {T("{0} columns", workspace.TiledColumns)}" : T("Scrolling")
+                    : "";
+                var app = items.Contains(TopBarItem.FocusedApp) && strip.FocusedWindow is { } shown ? AppTitle(shown) : null;
+                bars.Add(new TopBar(display.Device, frame, display.Monitor.Scale, style,
+                    [.. (settings.TopBarEmptyWorkspaces ? Enumerable.Range(0, set.Workspaces.Count) : set.Occupied.Append(set.ActiveIndex).Distinct().Order()).Select(i => (i + 1, i == set.ActiveIndex, set.Workspaces[i].Strip.Windows.Count))],
+                    columns, windows, layout, display == (focused ?? displays[0]), app));
+            }
+        }
+        var key = string.Join("|", bars.Select(b => $"{b.Frame}{b.Content}"));
+        if (key == lastTopBars) return;
+        lastTopBars = key;
+        TopBarsChanged?.Invoke(bars);
+    }
+
+    /// <summary>The focus ring's color as 0xRRGGBB, or null for the accent color.</summary>
+    private uint? FocusRingColor()
+    {
+        if (!settings.FocusRingColor.StartsWith('#')) return null;
+        var colorref = Native.ParseColor(settings.FocusRingColor);
+        return ((colorref & 0xFF) << 16) | (colorref & 0xFF00) | ((colorref >> 16) & 0xFF);
+    }
+
+    /// <summary>Switches the layout of a monitor's workspace between scrolling and tiled (a click on its bar).</summary>
+    public void ToggleLayoutOn(string device)
+    {
+        if (!IsEnabled || displays.FirstOrDefault(d => d.Device == device) is not { } display) return;
+        focused = display;
+        ToggleLayout();
+    }
+
+    private void ToggleLayout()
+    {
+        spaces.Active.ToggleLayout();
+        Log.Info($"Workspace {spaces.ActiveIndex + 1} is now {spaces.Active.Layout}");
+        Layout();
+        FocusActive();
+        Announce(spaces.Active.Layout == LayoutMode.Tiled ? T("Tiled") : T("Scrolling"));
+    }
+
+    /// <summary>Each process's app name, looked up once: reading it opens the executable.</summary>
+    private readonly Dictionary<uint, string> appNames = [];
+
+    public void ResendTopBars()
+    {
+        lastTopBars = "";
+        RefreshTopBars();
+    }
+
+    /// <summary>The app a window belongs to, for the top bar: its description ("Microsoft Edge"), else its title.</summary>
+    private string? AppTitle(WindowId id)
+    {
+        var hwnd = Native.Hwnd(id);
+        if (!Native.Exists(hwnd)) return null;
+        var pid = Native.ProcessId(hwnd);
+        if (!appNames.TryGetValue(pid, out var app))
+        {
+            if (appNames.Count > 200) appNames.Clear();
+            appNames[pid] = app = Native.AppDescription(pid);
+        }
+        return string.IsNullOrWhiteSpace(app) ? Native.Title(hwnd) : app;
+    }
+
+    /// <summary>Switches a monitor to one of its workspaces (a click on the top bar).</summary>
+    public void ActivateWorkspace(string device, int number)
+    {
+        if (!IsEnabled || displays.FirstOrDefault(d => d.Device == device) is not { } display) return;
+        focused = display;
+        if (number - 1 == spaces.ActiveIndex)
+        {
+            FocusActive();
+            StateChanged?.Invoke();
+            RefreshTopBars();
+            return;
+        }
+        SwitchWorkspace(number - 1, focusing: null);
+    }
+
     private void ToggleFloating()
     {
         var hwnd = Native.Foreground;
@@ -706,6 +829,7 @@ internal sealed class WindowManager : IDisposable
         {
             case Win32.EVENT_SYSTEM_FOREGROUND:
                 OnForeground(id, hwnd);
+                CheckFullscreenBar(hwnd);
                 break;
             case Win32.EVENT_OBJECT_SHOW or Win32.EVENT_OBJECT_UNCLOAKED or Win32.EVENT_SYSTEM_MINIMIZEEND:
                 Appear(id, hwnd, focus: @event == Win32.EVENT_SYSTEM_MINIMIZEEND || Native.Foreground == hwnd);
@@ -718,6 +842,7 @@ internal sealed class WindowManager : IDisposable
                 break;
             case Win32.EVENT_OBJECT_LOCATIONCHANGE:
                 // Frequent (every frame of every slide): handled on its own, without the ring.
+                CheckFullscreenBar(hwnd);
                 OnLocationChange(id, hwnd);
                 return;
             case Win32.EVENT_SYSTEM_MOVESIZESTART:
@@ -1123,16 +1248,31 @@ internal sealed class WindowManager : IDisposable
 
     /// <summary>
     /// Matches monitors to displays by device name: new monitors get empty workspaces, and the
-    /// windows of a monitor that's gone move to the primary one, workspace by workspace.
+    /// windows of a monitor that's gone move to the primary one, workspace by workspace. Windows
+    /// sometimes renumbers monitors when one is plugged in (\\.\DISPLAY1 comes back as DISPLAY5);
+    /// a monitor whose name is new but whose place and size match one that vanished keeps its strips.
     /// </summary>
-    public void UpdateDisplays()
+    /// <returns>Whether the monitors changed: added, removed, moved, resized or rescaled.</returns>
+    public bool UpdateDisplays()
     {
         var monitors = Native.Monitors();
-        if (monitors.Count == 0) return;
+        if (monitors.Count == 0) return false;
         var previous = displays;
+        var unmatched = previous.Where(d => monitors.All(m => m.Device != d.Device)).ToList();
+        var changed = previous.Count != monitors.Count;
         displays = [.. monitors.Select(monitor =>
         {
-            var display = previous.FirstOrDefault(d => d.Device == monitor.Device) ?? new Display(monitor);
+            var display = previous.FirstOrDefault(d => d.Device == monitor.Device);
+            if (display is null && unmatched.FirstOrDefault(d => d.Monitor.Bounds == monitor.Bounds) is { } renamed)
+            {
+                unmatched.Remove(renamed);
+                foreach (var (id, left) in departures.Where(p => p.Value.Device == renamed.Device).ToList())
+                    departures[id] = (monitor.Device, left.Departure);
+                Log.Info($"Monitor {renamed} is now {monitor.Device}");
+                display = renamed;
+            }
+            display ??= new Display(monitor);
+            if (display.Monitor != monitor) changed = true;
             display.Monitor = monitor;
             var standard = LayoutSettings.Standard;
             var scale = monitor.Scale;
@@ -1141,7 +1281,7 @@ internal sealed class WindowManager : IDisposable
                 defaultWidthIndex: standard.DefaultWidthIndex, tabBarHeight: Math.Round(standard.TabBarHeight * scale),
                 tabBarSpacing: Math.Round(standard.TabBarSpacing * scale), defaultLayout: settings.DefaultLayout,
                 defaultTiledColumns: settings.DefaultTiledColumns);
-            display.Spaces.Viewport = monitor.WorkArea;
+            display.Spaces.Viewport = TilingArea(display);
             return display;
         })];
         foreach (var gone in previous.Where(d => !displays.Contains(d)))
@@ -1159,13 +1299,95 @@ internal sealed class WindowManager : IDisposable
         if (focused is not null && !displays.Contains(focused)) focused = displays[0];
         foreach (var display in displays)
             foreach (var workspace in display.Spaces.Workspaces) workspace.SettleScroll();
+        return changed;
     }
 
+    /// <summary>Where a monitor's columns go: its work area, less the bar when that's on.</summary>
+    private Rect TilingArea(Display display)
+    {
+        var area = display.WorkArea;
+        if (!HasTopBar(display)) return area;
+        var reserved = Math.Min(TopBarReserved(display), area.Height / 2);
+        return settings.TopBarPosition == TopBarPosition.Bottom
+            ? new Rect(area.X, area.Y, area.Width, area.Height - reserved)
+            : new Rect(area.X, area.Y + reserved, area.Width, area.Height - reserved);
+    }
+
+    /// <summary>The top bar's height plus the gap above it, in screen pixels.</summary>
+    private double TopBarReserved(Display display) =>
+        Math.Round(settings.TopBarSize.Height() * display.Monitor.Scale) + display.Spaces.Settings.Gap;
+
+    /// <summary>Whether the bar is on, and on this monitor (Settings › Top bar › Monitors).</summary>
+    private bool HasTopBar(Display display) => settings.TopBar && settings.TopBarMonitors switch
+    {
+        TopBarMonitors.Main => display.Monitor.IsPrimary,
+        TopBarMonitors.Others => !display.Monitor.IsPrimary || displays.Count == 1,
+        _ => true,
+    };
+
+    /// <summary>The monitor an app in front covers entirely (a video, a game, F11), whose bar steps aside.</summary>
+    private string? fullscreenDevice;
+
+    private string? FullscreenDevice()
+    {
+        var foreground = Native.Foreground;
+        if (!Native.IsFullscreen(foreground) || Native.VisibleFrame(foreground) is not { } frame) return null;
+        var center = (X: frame.X + frame.Width / 2, Y: frame.Y + frame.Height / 2);
+        return displays.FirstOrDefault(d => d.Monitor.Bounds is var b && center.X >= b.X && center.X < b.MaxX && center.Y >= b.Y && center.Y < b.MaxY)?.Device;
+    }
+
+    /// <summary>The app in front went full screen or came back (F11, a video, a game): the bars follow.</summary>
+    private void CheckFullscreenBar(HWND hwnd)
+    {
+        if (!settings.TopBar || hwnd != Native.Foreground && fullscreenDevice is null) return;
+        if (FullscreenDevice() != fullscreenDevice) RefreshTopBars();
+    }
+
+    /// <summary>
+    /// A monitor was plugged in or out, the taskbar moved, the scale changed, or the PC woke up.
+    /// Lays out now, and again a few times while Windows finishes moving windows about.
+    /// </summary>
     public void OnDisplayChanged()
     {
         if (!IsEnabled) return;
-        UpdateDisplays();
+        RefreshDisplays(reason: "Display change");
+        var step = 0;
+        window.StopTimer(DisplayTimer);
+        void Next()
+        {
+            window.StopTimer(DisplayTimer);
+            if (step >= displayFollowUps.Length) return;
+            var delay = step == 0 ? displayFollowUps[0] : displayFollowUps[step] - displayFollowUps[step - 1];
+            window.StartTimer(DisplayTimer, delay, () =>
+            {
+                step++;
+                if (IsEnabled) RefreshDisplays(reason: null);
+                Next();
+            });
+        }
+        Next();
+    }
+
+    /// <summary>A device arrived or left: acts only if the monitors are no longer the ones Glide knows.</summary>
+    public void OnDevicesChanged()
+    {
+        if (!IsEnabled || Native.Monitors().SequenceEqual(displays.Select(d => d.Monitor))) return;
+        OnDisplayChanged();
+    }
+
+    /// <summary>Re-reads the monitors and sends every window back to its slot, whatever moved it.</summary>
+    private void RefreshDisplays(string? reason)
+    {
+        FinishAnimations();
+        var changed = UpdateDisplays();
+        if (reason is not null || changed)
+            Log.Info($"{reason ?? "Monitors changed"}: " + string.Join("; ", displays.Select(d =>
+                $"{d.Device} {d.Monitor.Bounds} work area {d.WorkArea} at {d.Monitor.Scale * 100:0}%{(d.Monitor.IsPrimary ? " (primary)" : "")}")));
+        // Windows may have moved anything: forget where windows were sent so all of them go again.
         placed.Clear();
+        // A window Windows stretched over a monitor while rearranging isn't really full screen.
+        fullscreen.RemoveWhere(id => !Native.IsFullscreen(Native.Hwnd(id)));
+        foreach (var display in displays) display.Spaces.Active.EnsureFocusedVisible();
         Layout(animate: false);
     }
 
@@ -1413,3 +1635,33 @@ public sealed record WorkspaceAnnouncement(IReadOnlyList<(int Number, bool IsAct
 /// <summary>What the overview shows: the layout, window titles, what typing filters on, and the screen.</summary>
 public sealed record OverviewData(Overview Overview, IReadOnlyDictionary<WindowId, string> Titles,
                                   IReadOnlyDictionary<WindowId, string> SearchText, Rect Viewport, int ActiveWorkspace);
+
+/// <summary>How the bars look and what they show, from the settings.</summary>
+/// <param name="AccentRgb">The focus ring's color (0xRRGGBB) for the highlights, or null for Windows' accent color.</param>
+/// <param name="Order">Every item, in the order picked in settings.</param>
+public sealed record TopBarStyle(IReadOnlySet<TopBarItem> Items, IReadOnlyList<TopBarItem> Order, TopBarSize Size, BarTheme Theme, bool Translucent, uint? AccentRgb)
+{
+    public bool Shows(TopBarItem item) => Items.Contains(item);
+
+    /// <summary>The items shown in one group (0 left, 2 right), in their order.</summary>
+    public IEnumerable<TopBarItem> Shown(int group) => Order.Where(i => i.Group() == group && Items.Contains(i));
+
+    public override string ToString() => $"{string.Join(",", Items.Order())};{string.Join(",", Order)};{Size};{Theme};{Translucent};{AccentRgb}";
+}
+
+/// <summary>
+/// The bar on a monitor: its workspaces in use (with how many windows), the active workspace's
+/// columns and windows, its layout, and the app in front there. In screen pixels.
+/// </summary>
+/// <param name="Columns">Each column's front window, whether it's on screen, and whether it's the focused column.</param>
+/// <param name="IsFocused">Shortcuts act on this monitor.</param>
+public sealed record TopBar(string Device, Rect Frame, double Scale, TopBarStyle Style,
+                            IReadOnlyList<(int Number, bool IsActive, int Windows)> Workspaces,
+                            IReadOnlyList<(WindowId Window, bool OnScreen, bool Focused)> Columns,
+                            IReadOnlyList<(WindowId Window, string Title, bool Focused)> Windows,
+                            string Layout, bool IsFocused, string? FocusedApp)
+{
+    /// <summary>Everything the bar draws, for telling whether it needs drawing again (the frame aside).</summary>
+    public string Content =>
+        $"{Device};{Style};{string.Join(",", Workspaces)};{string.Join(",", Columns)};{string.Join(",", Windows)};{Layout};{IsFocused};{FocusedApp}";
+}

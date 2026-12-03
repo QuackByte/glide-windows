@@ -43,6 +43,10 @@ public sealed class Keymap : IEquatable<Keymap>
             [GlideAction.CycleTiledColumns] = new(KeyCode.G, command),
             // The key with "?" on it, on US keyboards.
             [GlideAction.ShowShortcuts] = new(KeyCode.Slash, command),
+            // Like Win+Ctrl+Shift+B, which resets the graphics driver.
+            [GlideAction.ResetGlide] = new(KeyCode.Backspace, commandShift),
+            // B for bar.
+            [GlideAction.ToggleTopBar] = new(KeyCode.B, command),
             [GlideAction.FocusPreviousWorkspace] = new(KeyCode.LeftArrow, command),
             [GlideAction.FocusNextWorkspace] = new(KeyCode.RightArrow, command),
             [GlideAction.MoveColumnToPreviousWorkspace] = new(KeyCode.LeftArrow, commandShift),

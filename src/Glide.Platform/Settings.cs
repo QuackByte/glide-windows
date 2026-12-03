@@ -48,6 +48,27 @@ public sealed class Settings
     public double DimAmount { get; set; } = 0.3;
     /// <summary>The brief display of the workspace numbers when you switch.</summary>
     public bool ShowWorkspaceDisplay { get; set; } = true;
+    /// <summary>A bar on each monitor with its workspaces and whatever else <see cref="TopBarItems"/> lists; columns tile beside it.</summary>
+    public bool TopBar { get; set; } = false;
+    /// <summary>What the bar shows, by name: Workspaces, Minimap, WindowIcons, Layout, FocusedApp, NowPlaying, ClaudeUsage, Cpu, Memory, Gpu, Disk, Network, Volume, Battery, Clock.</summary>
+    public List<string> TopBarItems { get; set; } = Core.TopBarItems.Names(Core.TopBarItems.Defaults);
+    /// <summary>"Top" or "Bottom" of each monitor's work area.</summary>
+    public TopBarPosition TopBarPosition { get; set; } = TopBarPosition.Top;
+    /// <summary>"System" follows Windows' light or dark mode; "Light" or "Dark" choose.</summary>
+    public BarTheme TopBarTheme { get; set; } = BarTheme.System;
+    /// <summary>The desktop shows through the bar, blurred.</summary>
+    public bool TopBarTranslucent { get; set; } = false;
+    /// <summary>All nine workspaces in the bar; off, only those with windows and the one in view.</summary>
+    public bool TopBarEmptyWorkspaces { get; set; } = true;
+    /// <summary>The items' order in the bar, as names; ones left out keep their usual place.</summary>
+    public List<string> TopBarOrder { get; set; } = [];
+    public TopBarSize TopBarSize { get; set; } = TopBarSize.Medium;
+    public TopBarMonitors TopBarMonitors { get; set; } = TopBarMonitors.All;
+    [JsonIgnore]
+    public IReadOnlyList<TopBarItem> TopBarOrdered => Core.TopBarItems.Ordered(TopBarOrder);
+    /// <summary><see cref="TopBarItems"/> as items; unknown names are left out.</summary>
+    [JsonIgnore]
+    public IReadOnlySet<TopBarItem> TopBarShows => Core.TopBarItems.Parse(TopBarItems);
     /// <summary>
     /// Whether Glide's shortcuts may take over combos Windows uses (Snap, Task View, virtual
     /// desktops…). Off gives those back to Windows, like FancyZones' "Override Windows Snap".

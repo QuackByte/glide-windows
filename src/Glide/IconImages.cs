@@ -11,9 +11,11 @@ namespace Glide;
 internal static class IconImages
 {
     /// <summary>The window's app icon at <paramref name="size"/>, or null when it has none.</summary>
-    public static Image? For(WindowId window, double size = 16)
+    public static Image? For(WindowId window, double size = 16) => AppIcons.Of(window) is { } icon ? From(icon, size) : null;
+
+    /// <summary>An icon's pixels as an image <paramref name="size"/> units square.</summary>
+    public static Image From(AppIcon icon, double size = 16)
     {
-        if (AppIcons.Of(window) is not { } icon) return null;
         var bitmap = new WriteableBitmap(icon.Width, icon.Height);
         using (var stream = bitmap.PixelBuffer.AsStream())
             stream.Write(icon.Pixels, 0, icon.Pixels.Length);

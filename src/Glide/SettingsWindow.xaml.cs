@@ -27,6 +27,11 @@ public sealed partial class SettingsWindow : Window
     /// <summary>The action whose shortcut is being recorded.</summary>
     private GlideAction? recording;
     private (InfoBarSeverity Severity, string Message)? notice;
+    /// <summary>What the search box says, when it says something: every page's matching settings show instead of one page.</summary>
+    private string? search;
+    private string? searchPage, searchSection;
+    private bool searchPageShown, searchSectionShown;
+    private int searchMatches;
 
     public SettingsWindow(GlideHost host)
     {
@@ -36,6 +41,7 @@ public sealed partial class SettingsWindow : Window
         // The XAML's words, in the user's language.
         Title = TitleText.Text = T("Glide Settings");
         foreach (var item in Navigation.MenuItems.OfType<NavigationViewItem>()) item.Content = T((string)item.Content);
+        Search.PlaceholderText = T("Search settings");
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBar);
         AppWindow.SetIcon("Assets/Glide.ico");
@@ -76,6 +82,20 @@ public sealed partial class SettingsWindow : Window
         if (recording is not null) StopRecording();
         currentPage = tag;
         notice = null;
+        // Picking a page ends a search.
+        search = null;
+        if (Search.Text.Length > 0) Search.Text = "";
+        Render();
+    }
+
+    private void OnSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
+    {
+        var text = sender.Text.Trim();
+        var query = text.Length == 0 ? null : text;
+        if (query == search) return;
+        if (recording is not null) StopRecording();
+        search = query;
+        notice = null;
         Render();
     }
 
@@ -87,7 +107,7 @@ public sealed partial class SettingsWindow : Window
 
     private void OnHostStateChanged()
     {
-        if (currentPage == "General") Render();
+        if (currentPage == "General" || search is not null) Render();
     }
 
     private void Apply()
@@ -96,15 +116,150 @@ public sealed partial class SettingsWindow : Window
         settings = host.Settings;
     }
 
+    private bool rendering, renderAgain;
+
+    /// <summary>Draws the page; a redraw asked for while drawing (a state change raised by reading it) waits until this one is done.</summary>
     private void Render()
     {
+        if (rendering)
+        {
+            renderAgain = true;
+            return;
+        }
+        rendering = true;
+        try
+        {
+            do
+            {
+                renderAgain = false;
+                RenderPage();
+            }
+            while (renderAgain);
+        }
+        finally
+        {
+            rendering = false;
+        }
+    }
+
+    private void RenderPage()
+    {
         Page.Children.Clear();
+        if (search is { } query)
+        {
+            Page.Children.Add(new TextBlock { Text = T("Search results"), Style = (Style)Application.Current.Resources["TitleTextBlockStyle"], Margin = new Thickness(0, 8, 0, 16) });
+            searchMatches = 0;
+            RenderGeneral();
+            RenderTopBar();
+            RenderShortcuts();
+            RenderRules();
+            if (searchMatches == 0) Page.Children.Add(Text(T("Nothing matches “{0}”.", query), secondary: true));
+            return;
+        }
         switch (currentPage)
         {
             case "Shortcuts": RenderShortcuts(); break;
             case "Rules": RenderRules(); break;
+            case "TopBar": RenderTopBar(); break;
             default: RenderGeneral(); break;
         }
+    }
+
+    // Top bar
+
+    private void RenderTopBar()
+    {
+        Header(T("Top bar"));
+
+        var barControls = new List<Control>();
+        void EnableBarControls(bool on)
+        {
+            foreach (var control in barControls) control.IsEnabled = on;
+        }
+        Card(T("Show the bar"),
+             T("A bar on each monitor with its workspaces and whatever else you pick below. Windows tile beside it, never under it. {0} shows or hides it.",
+               settings.Keymap.Combo(GlideAction.ToggleTopBar) is { } toggleBar ? KeyLabels.Describe(toggleBar) : T("A shortcut")),
+             Toggle(settings.TopBar, on =>
+             {
+                 settings.TopBar = on;
+                 EnableBarControls(on);
+                 Apply();
+             }));
+        Section(T("Appearance"));
+        var position = Choice([T("Top"), T("Bottom")], (int)settings.TopBarPosition, 220);
+        position.SelectionChanged += (_, _) =>
+        {
+            settings.TopBarPosition = (TopBarPosition)Math.Max(position.SelectedIndex, 0);
+            Apply();
+        };
+        barControls.Add(position);
+        Card(T("Position"), null, position, compact: true);
+        var monitors = Choice([T("All monitors"), T("Main monitor only"), T("All but the main monitor")], (int)settings.TopBarMonitors, 220);
+        monitors.SelectionChanged += (_, _) =>
+        {
+            settings.TopBarMonitors = (TopBarMonitors)Math.Max(monitors.SelectedIndex, 0);
+            Apply();
+        };
+        barControls.Add(monitors);
+        Card(T("Monitors"), T("The main monitor is the one Windows calls main in Settings › Display."), monitors, compact: true);
+        var size = Choice([T("Small"), T("Medium"), T("Large")], (int)settings.TopBarSize, 220);
+        size.SelectionChanged += (_, _) =>
+        {
+            settings.TopBarSize = (TopBarSize)Math.Max(size.SelectedIndex, 0);
+            Apply();
+        };
+        barControls.Add(size);
+        Card(T("Size"), T("Its text and icons grow with it."), size, compact: true);
+        var theme = Choice([T("Match Windows"), T("Light"), T("Dark")], (int)settings.TopBarTheme, 220);
+        theme.SelectionChanged += (_, _) =>
+        {
+            settings.TopBarTheme = (BarTheme)Math.Max(theme.SelectedIndex, 0);
+            Apply();
+        };
+        barControls.Add(theme);
+        Card(T("Colors"), T("Highlights use the focus ring's color."), theme, compact: true);
+        var translucent = Toggle(settings.TopBarTranslucent, on => { settings.TopBarTranslucent = on; Apply(); });
+        barControls.Add(translucent);
+        Card(T("Translucent"), T("The desktop shows through the bar, blurred."), translucent, compact: true);
+        Section(T("Show in the bar"));
+        Add(Text(T("In the bar's order: the arrows move an item along its side of the bar."), secondary: true));
+        var order = settings.TopBarOrdered;
+        foreach (var item in order)
+        {
+            var shows = Toggle(settings.TopBarShows.Contains(item), on =>
+            {
+                var items = settings.TopBarShows.ToHashSet();
+                if (on) items.Add(item);
+                else items.Remove(item);
+                settings.TopBarItems = TopBarItems.Names(items);
+                Apply();
+            });
+            barControls.Add(shows);
+            Button Arrow(string glyph, string tip, int step)
+            {
+                var arrow = IconButton(glyph, tip);
+                arrow.IsEnabled = !ReferenceEquals(TopBarItems.Move(order, item, step), order);
+                arrow.Click += (_, _) =>
+                {
+                    settings.TopBarOrder = [.. TopBarItems.Move(settings.TopBarOrdered, item, step).Select(i => i.ToString())];
+                    Apply();
+                    Render();
+                };
+                if (arrow.IsEnabled) barControls.Add(arrow);
+                return arrow;
+            }
+            UIElement control = item == TopBarItem.FocusedApp
+                ? shows
+                : Row(Arrow("\uE70E", T("Move earlier"), -1), Arrow("\uE70D", T("Move later"), 1), shows);
+            Card(item.Title(), item.Description(), control, compact: true);
+            if (item == TopBarItem.Workspaces)
+            {
+                var empty = Toggle(settings.TopBarEmptyWorkspaces, on => { settings.TopBarEmptyWorkspaces = on; Apply(); });
+                barControls.Add(empty);
+                Card(T("Show empty workspaces"), T("All nine numbers, the empty ones greyed out. Off: only workspaces with windows, and the one you're on."), empty, compact: true);
+            }
+        }
+        EnableBarControls(settings.TopBar);
     }
 
     // General
@@ -273,6 +428,11 @@ public sealed partial class SettingsWindow : Window
         var openLog = new Button { Content = T("Open log") };
         openLog.Click += (_, _) => GlideHost.OpenInEditor(Log.FilePath);
         Card(T("Settings and log"), $"{Settings.FilePath}\n{Log.FilePath}", Row(openSettings, openLog));
+        var reset = new Button { Content = T("Reset Glide") };
+        reset.Click += (_, _) => host.Reset();
+        Card(T("Windows in the wrong place?"),
+             T("After plugging in or unplugging a monitor, Glide lays windows out again by itself. If something still looks wrong, Reset puts every window back on screen and tiles them again, as quitting and reopening Glide would."),
+             reset);
         var report = new Button { Content = T("Report a problem…") };
         report.Click += (_, _) => host.ReportProblem();
         Card(T("Something not working?"),
@@ -295,11 +455,11 @@ public sealed partial class SettingsWindow : Window
             notice = (InfoBarSeverity.Success, T("All shortcuts are back to their defaults."));
             Render();
         };
-        Page.Children.Add(Text(
+        Add(Text(
             T("Click a shortcut and press the keys you want. Esc cancels; Backspace removes the shortcut. Keys go by position, so Win+[ is the key right of P on any keyboard layout."), secondary: true));
-        Page.Children.Add(Row(reset));
+        Add(Row(reset));
         if (notice is var (severity, message))
-            Page.Children.Add(new InfoBar { Severity = severity, Message = message, IsOpen = true, Margin = new Thickness(0, 8, 0, 0) });
+            Add(new InfoBar { Severity = severity, Message = message, IsOpen = true, Margin = new Thickness(0, 8, 0, 0) });
 
         foreach (var group in Enum.GetValues<ActionGroup>())
         {
@@ -427,7 +587,7 @@ public sealed partial class SettingsWindow : Window
     private void RenderRules()
     {
         Header(T("App rules"));
-        Page.Children.Add(Text(
+        Add(Text(
             T("Choose how an app's windows are treated. Automatic tiles standard resizable windows and floats dialogs and fixed-size ones. A window you float or tile by hand keeps your choice."), secondary: true));
 
         var apps = host.RunningApps();
@@ -488,11 +648,43 @@ public sealed partial class SettingsWindow : Window
 
     // Building blocks
 
-    private void Header(string text) =>
-        Page.Children.Add(new TextBlock { Text = text, Style = (Style)Application.Current.Resources["TitleTextBlockStyle"], Margin = new Thickness(0, 8, 0, 16) });
+    /// <summary>Adds what isn't a setting (notes, buttons…): left out of search results.</summary>
+    private void Add(UIElement element)
+    {
+        if (search is null) Page.Children.Add(element);
+    }
 
-    private void Section(string text) =>
+    /// <summary>Whether every word searched for is in the setting's title, description, section or page, ignoring case and accents.</summary>
+    private bool Matches(string title, string? description)
+    {
+        var text = string.Join(" ", title, description, searchSection, searchPage);
+        var compare = Culture.CompareInfo;
+        return search!.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .All(word => compare.IndexOf(text, word, System.Globalization.CompareOptions.IgnoreCase | System.Globalization.CompareOptions.IgnoreNonSpace) >= 0);
+    }
+
+    private void Header(string text)
+    {
+        if (search is not null)
+        {
+            searchPage = text;
+            searchSection = null;
+            searchPageShown = searchSectionShown = false;
+            return;
+        }
+        Page.Children.Add(new TextBlock { Text = text, Style = (Style)Application.Current.Resources["TitleTextBlockStyle"], Margin = new Thickness(0, 8, 0, 16) });
+    }
+
+    private void Section(string text)
+    {
+        if (search is not null)
+        {
+            searchSection = text;
+            searchSectionShown = false;
+            return;
+        }
         Page.Children.Add(new TextBlock { Text = text, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 20, 0, 6) });
+    }
 
     private static TextBlock Text(string text, bool secondary = false)
     {
@@ -503,6 +695,18 @@ public sealed partial class SettingsWindow : Window
 
     private void Card(string title, string? description, UIElement? control, bool compact = false)
     {
+        if (search is not null)
+        {
+            if (!Matches(title, description)) return;
+            searchMatches++;
+            // Where it lives, above the first match there: "Top bar › Appearance".
+            if (!searchPageShown || !searchSectionShown)
+            {
+                var where = searchSection is null ? searchPage : $"{searchPage} › {searchSection}";
+                Page.Children.Add(new TextBlock { Text = where, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"], Margin = new Thickness(0, 20, 0, 6) });
+                searchPageShown = searchSectionShown = true;
+            }
+        }
         var grid = new Grid { ColumnSpacing = 16 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });

@@ -2,6 +2,19 @@
 
 Novedades de cada versión de Glide para Windows. Glide muestra las entradas nuevas una sola vez tras actualizarse, y las notas de cada versión en GitHub salen de aquí. Esta es una traducción de CHANGELOG.md, que es el original.
 
+## 0.12.0 — 2026-12-03
+
+### Novedades
+
+- **Una barra en cada monitor.** Actívala en Configuración › Barra superior o con Win+Ctrl+B. Muestra tus escritorios (haz clic en uno para cambiar), un mapa de las columnas, los iconos de las ventanas, la distribución y la app en primer plano, y lo que elijas de: lo que se está reproduciendo, tu uso de Claude, CPU, memoria, GPU, disco, red, volumen, batería y el reloj. Pasa el ratón por una cifra para ver más, como las apps que más CPU o memoria usan, y haz clic para abrir el Administrador de tareas, Configuración o el calendario. Elige los elementos y su orden, la posición, el tamaño y los colores de la barra, qué monitores la tienen y si es translúcida. Las ventanas se colocan a su lado, y se aparta para las apps a pantalla completa.
+- **Los límites de tu plan de Claude en la barra.** Si Claude Code tiene la sesión iniciada en tu PC, la barra muestra cuánto has usado de tus límites de 5 horas y semanal, y al pasar el ratón ves cuándo se renueva cada uno, además de los tokens, sesiones y modelos de hoy. Glide envía la sesión de Claude Code solo a Anthropic y nunca la renueva, y los registros de Claude Code nunca salen de tu PC. Lee el mismo uso que muestra /usage en Claude Code, que Anthropic podría cambiar.
+- **Restablece Glide sin cerrarlo.** Win+Ctrl+Mayús+Retroceso, o Restablecer Glide en el menú de la bandeja, vuelve a colocar todas las ventanas y reinicia los atajos, para cuando algo va mal.
+- **Busca en la configuración.** El cuadro de búsqueda encuentra cualquier opción en cualquier página.
+
+### Correcciones
+
+- **Conectar o desconectar un monitor vuelve a colocar las ventanas.** Glide colocaba las ventanas una sola vez, mientras Windows aún las movía, y algunas se quedaban en mal sitio hasta reiniciar Glide. Ahora las vuelve a colocar cuando Windows termina, también al despertar.
+
 ## 0.11.1 — 2026-10-20
 
 ### Cambios

@@ -29,6 +29,21 @@ public static unsafe class AppIcons
         return icon;
     }
 
+    /// <summary>The icon Windows shows for an executable (large, for sharp scaling).</summary>
+    public static AppIcon? OfFile(string path)
+    {
+        var info = new SHFILEINFOW();
+        if (PInvoke.SHGetFileInfo(path, 0, ref info, SHGFI_FLAGS.SHGFI_ICON | SHGFI_FLAGS.SHGFI_LARGEICON) == 0 || info.hIcon.IsNull) return null;
+        try
+        {
+            return Pixels(info.hIcon);
+        }
+        finally
+        {
+            PInvoke.DestroyIcon(info.hIcon);
+        }
+    }
+
     private static AppIcon? Load(HWND hwnd)
     {
         // ICON_SMALL2, ICON_SMALL, ICON_BIG.
