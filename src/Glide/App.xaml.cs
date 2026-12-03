@@ -18,6 +18,7 @@ public partial class App : Application
     private ShortcutSheetWindow? shortcutSheet;
     private OverviewWindow? overview;
     private TabBars? tabBars;
+    private TopBars? topBars;
     private readonly WorkspaceDisplay workspaceDisplay = new();
     /// <summary>Never shown. Keeps the app running when the last visible window closes; Quit closes it.</summary>
     private Window? anchor;
@@ -79,6 +80,10 @@ public partial class App : Application
         host.ShortcutSheetRequested += ToggleShortcutSheet;
         tabBars = new TabBars(host);
         host.TabBarsChanged += tabBars.Show;
+        topBars = new TopBars(host);
+        host.TopBarsChanged += topBars.Show;
+        host.ResendTopBars();
+        host.ResetDone += () => overview?.Close(goTo: null);
         host.WorkspaceAnnounced += announcement =>
         {
             if (host.Settings.ShowWorkspaceDisplay) workspaceDisplay.Show(announcement);
@@ -161,6 +166,7 @@ public partial class App : Application
         {
             overview?.Close();
             tabBars?.Close();
+            topBars?.Close();
             workspaceDisplay.Close();
             settingsWindow?.Close();
             whatsNewWindow?.Close();

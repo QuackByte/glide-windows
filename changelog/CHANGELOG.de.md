@@ -2,6 +2,19 @@
 
 Neuigkeiten in jeder Version von Glide für Windows. Glide zeigt die neuen Einträge einmal nach einem Update an, und die Hinweise zu jedem Release auf GitHub stammen von hier. Dies ist eine Übersetzung von CHANGELOG.md, das Original ist die englische Datei.
 
+## 0.12.0 — 2026-12-03
+
+### Neu
+
+- **Eine Leiste auf jedem Bildschirm.** Schalte sie unter Einstellungen › Obere Leiste oder mit Win+Strg+B ein. Sie zeigt deine Arbeitsbereiche (klicke auf einen, um zu wechseln), eine Karte der Spalten, die Fenstersymbole, die Anordnung und die App im Vordergrund und dazu, was du auswählst: was gerade läuft, deine Claude-Nutzung, CPU, Arbeitsspeicher, GPU, Datenträger, Netzwerk, Lautstärke, Akku und die Uhr. Fahre mit der Maus über einen Wert, um mehr zu sehen, etwa die Apps mit der höchsten CPU- oder Speichernutzung, und klicke, um den Task-Manager, die Einstellungen oder den Kalender zu öffnen. Wähle die Elemente und ihre Reihenfolge, Position, Größe und Farben der Leiste, welche Bildschirme eine haben und ob sie durchscheinend ist. Fenster werden daneben angeordnet, und bei Vollbild-Apps tritt sie zur Seite.
+- **Die Limits deines Claude-Abos in der Leiste.** Wenn Claude Code auf deinem PC angemeldet ist, zeigt die Leiste, wie viel deiner 5-Stunden- und Wochenlimits du genutzt hast, und beim Darüberfahren, wann jedes zurückgesetzt wird, dazu die Tokens, Sitzungen und Modelle von heute. Glide schickt die Anmeldung von Claude Code nur an Anthropic und erneuert sie nie, und die Protokolle von Claude Code verlassen deinen PC nie. Es liest dieselbe Nutzung, die /usage in Claude Code zeigt und die Anthropic ändern könnte.
+- **Glide zurücksetzen, ohne es zu beenden.** Win+Strg+Umschalt+Rücktaste oder Glide zurücksetzen im Infobereichsmenü bringt jedes Fenster an seinen Platz zurück und startet die Tastenkürzel neu, für den Fall, dass etwas schiefgeht.
+- **Einstellungen durchsuchen.** Das Suchfeld findet jede Einstellung auf jeder Seite.
+
+### Korrekturen
+
+- **Beim An- oder Abstecken eines Bildschirms kommen die Fenster wieder an ihren Platz.** Glide ordnete die Fenster nur einmal an, während Windows sie noch verschob, und manche blieben am falschen Platz, bis Glide neu startete. Jetzt ordnet es sie erneut an, sobald Windows fertig ist, auch nach dem Aufwachen.
+
 ## 0.11.1 — 2026-10-20
 
 ### Änderungen

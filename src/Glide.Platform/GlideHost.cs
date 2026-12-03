@@ -28,7 +28,8 @@ public sealed class GlideHost : IDisposable
     private readonly Touchpad touchpad;
     private readonly Updater updater = new();
     private Updater.Update? availableUpdate;
-    private const nuint UpdateTimer = 6;
+    // Timer ids share the message window with the window manager's (1–7).
+    private const nuint UpdateTimer = 16, ReloadTimer = 17;
     private SwipeTracker swipeTracker = new(fingerCount: 3);
     private bool touchpadRegistered;
     private bool reloadPending;
@@ -67,8 +68,10 @@ public sealed class GlideHost : IDisposable
                     SettingsRequested?.Invoke();
                     return true;
             }
-            if (message is Win32.WM_DISPLAYCHANGE || (message == Win32.WM_SETTINGCHANGE && wParam.Value == 0x2F /* SPI_SETWORKAREA */))
+            if (IsDisplayChange(message, wParam))
                 manager.OnDisplayChanged();
+            else if (message == 0x0219 /* WM_DEVICECHANGE */ && wParam.Value == 0x0007 /* DBT_DEVNODES_CHANGED */)
+                manager.OnDevicesChanged();
             return tray.Handle(message, wParam, lParam);
         };
         tray.ToggleRequested += manager.Toggle;
@@ -87,6 +90,7 @@ public sealed class GlideHost : IDisposable
         manager.TabBarsChanged += bars => TabBarsChanged?.Invoke(bars);
         manager.WorkspaceAnnounced += announcement => WorkspaceAnnounced?.Invoke(announcement);
         manager.WorkspacesInUseChanged += UpdateTray;
+        manager.TopBarsChanged += bars => TopBarsChanged?.Invoke(bars);
         manager.StateChanged += () =>
         {
             keyboard.ScrollEnabled = manager.IsEnabled;
@@ -108,6 +112,51 @@ public sealed class GlideHost : IDisposable
             _ = CheckForUpdateAsync();
         });
         watchdog = Watchdog.Launch();
+    }
+
+    /// <summary>
+    /// Messages that mean the monitors may have changed: a monitor plugged in or out or its resolution
+    /// changed, the taskbar moved (the work area), or the PC woke up. A device arriving or leaving (a dock,
+    /// which can come before or without WM_DISPLAYCHANGE) is checked separately: it's usually a mouse.
+    /// </summary>
+    private static bool IsDisplayChange(uint message, WPARAM wParam) => message switch
+    {
+        Win32.WM_DISPLAYCHANGE => true,
+        Win32.WM_SETTINGCHANGE => wParam.Value == 0x2F /* SPI_SETWORKAREA */,
+        0x0218 /* WM_POWERBROADCAST */ => wParam.Value is 0x12 /* PBT_APMRESUMEAUTOMATIC */ or 0x7 /* PBT_APMRESUMESUSPEND */,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Everything a restart would do, without one: the keyboard and mouse hooks, the touchpad and
+    /// the tray icon go in again, and tiling turns off (putting every window back on screen) and on
+    /// (re-reading the monitors and adopting windows, in the layout they had).
+    /// </summary>
+    public void Reset()
+    {
+        if (disposed) return;
+        Log.Info("Resetting Glide");
+        try
+        {
+            keyboard.Restart();
+            ApplyKeymap();
+        }
+        catch (Exception e)
+        {
+            Log.Error("Couldn't reinstall the keyboard hook", e);
+        }
+        touchpadRegistered = false;
+        swipeTracker = new SwipeTracker(fingerCount: 3);
+        ApplyTouchpad();
+        tray.Recreate();
+        if (manager.IsEnabled)
+        {
+            manager.Disable();
+            manager.Enable();
+        }
+        keyboard.ScrollEnabled = manager.IsEnabled;
+        UpdateTray();
+        ResetDone?.Invoke();
     }
 
     private void UpdateTray() => tray.Update(manager.ActiveWorkspaceNumber, manager.IsEnabled, manager.WorkspacesInUse);
@@ -182,9 +231,9 @@ public sealed class GlideHost : IDisposable
         if (reloadPending || disposed) return;
         reloadPending = true;
         // Editors write in several steps; read once they're done.
-        window.StartTimer(3, 300, () =>
+        window.StartTimer(ReloadTimer, 300, () =>
         {
-            window.StopTimer(3);
+            window.StopTimer(ReloadTimer);
             reloadPending = false;
             if (disposed || !File.Exists(Settings.FilePath)) return;
             var loaded = Settings.Load();
@@ -208,6 +257,39 @@ public sealed class GlideHost : IDisposable
 
     /// <summary>The overview shortcut was pressed: open the overview, or close it if it's open.</summary>
     public event Action? OverviewToggleRequested;
+
+    /// <summary>Where the top bars go now; an empty list hides them.</summary>
+    public event Action<IReadOnlyList<TopBar>>? TopBarsChanged;
+
+    /// <summary>Glide was reset: the app's overlays should start afresh too.</summary>
+    public event Action? ResetDone;
+
+    /// <summary>Sends the top bars again, for a listener that just subscribed.</summary>
+    public void ResendTopBars() => manager.ResendTopBars();
+
+    /// <summary>Switches a monitor's workspace between scrolling and tiled (a click on its bar).</summary>
+    public void ToggleLayoutOn(string device)
+    {
+        if (disposed || OverviewOpen) return;
+        manager.ToggleLayoutOn(device);
+    }
+
+    /// <summary>Shows the bars if they're hidden, hides them if they show, and remembers it.</summary>
+    public void ToggleTopBar()
+    {
+        var changed = Settings;
+        changed.TopBar = !changed.TopBar;
+        Log.Info(changed.TopBar ? "Showing the top bar" : "Hiding the top bar");
+        ApplySettings(changed);
+        SettingsChanged?.Invoke();
+    }
+
+    /// <summary>Switches a monitor to a workspace (a click on its top bar).</summary>
+    public void ActivateWorkspace(string device, int number)
+    {
+        if (disposed || OverviewOpen) return;
+        manager.ActivateWorkspace(device, number);
+    }
 
     /// <summary>Where tab bars go now; an empty list hides them.</summary>
     public event Action<IReadOnlyList<TabBar>>? TabBarsChanged;
@@ -349,6 +431,22 @@ public sealed class GlideHost : IDisposable
         if (!Native.Focus(window)) Native.Raise(window);
     }
 
+    /// <summary>Opens a web page in the default browser.</summary>
+    /// <summary>Windows' calendar and notifications, as Win+N opens them.</summary>
+    public static void OpenCalendar() => KeyboardHook.PressWith('N');
+
+    public static void OpenLink(string url)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            Log.Error($"Couldn't open {url}", e);
+        }
+    }
+
     public static void OpenInEditor(string path)
     {
         if (path == Settings.FilePath) Settings.EnsureFileExists();
@@ -361,6 +459,16 @@ public sealed class GlideHost : IDisposable
         if (action == GlideAction.ToggleOverview)
         {
             if (manager.IsEnabled || OverviewOpen) OverviewToggleRequested?.Invoke();
+            return;
+        }
+        if (action == GlideAction.ResetGlide)
+        {
+            Reset();
+            return;
+        }
+        if (action == GlideAction.ToggleTopBar)
+        {
+            ToggleTopBar();
             return;
         }
         if (action == GlideAction.ShowShortcuts)

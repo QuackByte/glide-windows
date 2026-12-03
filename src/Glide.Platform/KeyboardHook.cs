@@ -201,11 +201,39 @@ internal sealed unsafe class KeyboardHook(Action<GlideAction> onAction, Action<d
         PInvoke.SendInput(inputs, sizeof(INPUT));
     }
 
+    /// <summary>Presses Win and a key, as a person would (Win+N opens the calendar and notifications); Glide's own shortcuts let it through.</summary>
+    public static void PressWith(ushort key)
+    {
+        const ushort VK_LWIN = 0x5B;
+        Span<INPUT> inputs =
+        [
+            Key(VK_LWIN, KEYBD_EVENT_FLAGS.KEYEVENTF_EXTENDEDKEY),
+            Key(key, 0),
+            Key(key, KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP),
+            Key(VK_LWIN, KEYBD_EVENT_FLAGS.KEYEVENTF_EXTENDEDKEY | KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP),
+        ];
+        PInvoke.SendInput(inputs, sizeof(INPUT));
+    }
+
     private static INPUT Key(ushort key, KEYBD_EVENT_FLAGS flags) => new()
     {
         type = INPUT_TYPE.INPUT_KEYBOARD,
         Anonymous = { ki = new KEYBDINPUT { wVk = (VIRTUAL_KEY)key, dwFlags = flags, dwExtraInfo = InjectedMarker } },
     };
+
+    /// <summary>
+    /// Installs the hooks again. Windows drops a low-level hook without a word when it once takes too
+    /// long (a busy moment while docking, waking up), after which no shortcut works.
+    /// </summary>
+    public void Restart()
+    {
+        var scroll = ScrollEnabled;
+        Dispose();
+        swallowedKeys.Clear();
+        maskPending = false;
+        Start();
+        ScrollEnabled = scroll;
+    }
 
     public void Dispose()
     {

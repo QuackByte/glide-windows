@@ -2,6 +2,19 @@
 
 Ce fichier est la traduction française de CHANGELOG.md, qui reste l’original. Il présente les nouveautés de chaque version de Glide pour Windows. Glide affiche les nouvelles entrées une seule fois après une mise à jour, et les notes de chaque version sur GitHub en sont issues.
 
+## 0.12.0 — 2026-12-03
+
+### Nouveautés
+
+- **Une barre sur chaque écran.** Activez-la dans Paramètres › Barre supérieure, ou avec Win+Ctrl+B. Elle montre vos bureaux (cliquez sur l’un d’eux pour changer), une carte des colonnes, les icônes des fenêtres, la disposition et l’app au premier plan, et ce que vous choisissez parmi : ce qui est en lecture, votre utilisation de Claude, le processeur, la mémoire, le GPU, le disque, le réseau, le volume, la batterie et l’horloge. Survolez un chiffre pour en savoir plus, comme les apps qui utilisent le plus de processeur ou de mémoire, et cliquez pour ouvrir le Gestionnaire des tâches, les Paramètres ou le calendrier. Choisissez les éléments et leur ordre, la position, la taille et les couleurs de la barre, les écrans qui en ont une, et si elle est translucide. Les fenêtres se placent à côté, et elle s’efface devant les apps en plein écran.
+- **Les limites de votre forfait Claude dans la barre.** Quand Claude Code est connecté sur votre PC, la barre montre ce que vous avez utilisé de vos limites sur 5 heures et à la semaine, et au survol, quand chacune se réinitialise, ainsi que les jetons, sessions et modèles du jour. Glide n’envoie la connexion de Claude Code qu’à Anthropic et ne la renouvelle jamais, et les journaux de Claude Code ne quittent jamais votre PC. Il lit la même utilisation que /usage dans Claude Code, qu’Anthropic pourrait modifier.
+- **Réinitialisez Glide sans le quitter.** Win+Ctrl+Maj+Retour arrière, ou Réinitialiser Glide dans le menu de la zone de notification, remet chaque fenêtre en place et relance les raccourcis, pour quand quelque chose ne va pas.
+- **Recherchez dans les paramètres.** La zone de recherche trouve n’importe quel réglage sur n’importe quelle page.
+
+### Corrections
+
+- **Brancher ou débrancher un écran remet les fenêtres en place.** Glide plaçait les fenêtres une seule fois, pendant que Windows les déplaçait encore, et certaines restaient mal placées jusqu’au redémarrage de Glide. Il les replace maintenant une fois Windows stabilisé, au réveil aussi.
+
 ## 0.11.1 — 2026-10-20
 
 ### Modifications

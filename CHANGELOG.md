@@ -2,6 +2,19 @@
 
 What's new in each version of Glide for Windows. Glide shows the new entries once after it updates, and each release's notes on GitHub come from here, so write for people using Glide. Add an entry for every change worth knowing about under the next version before tagging it, and translate it in each file of `changelog/` (`CHANGELOG.es.md`, `CHANGELOG.fr.md` and so on, same versions, sections and links): Glide shows the notes in its own language, and a test checks they match this file. The GitHub notes stay English.
 
+## 0.12.0 — 2026-12-03
+
+### New
+
+- **A bar on each monitor.** Turn it on in Settings › Top bar, or with Win+Ctrl+B. It shows your workspaces (click one to switch), a map of the columns, the windows' icons, the layout and the app in front, and whichever you pick of: what's playing, your Claude usage, CPU, memory, GPU, disk, network, volume, battery and the clock. Hover over a figure for more, like the apps using the most CPU or memory, and click it to open Task Manager, Settings or the calendar. Choose the items and their order, the bar's position, size and colors, which monitors have one, and whether it's translucent. Windows tile beside it, and it steps aside for full-screen apps.
+- **Your Claude plan's limits in the bar.** When Claude Code is signed in on your PC, the bar shows how much of your 5-hour and weekly limits you've used, and hovering shows when each resets, plus today's tokens, sessions and models. Glide sends Claude Code's sign-in only to Anthropic and never renews it, and Claude Code's logs never leave your PC. It reads the same usage Claude Code's /usage shows, which Anthropic could change.
+- **Reset Glide without quitting.** Win+Ctrl+Shift+Backspace, or Reset Glide in the tray menu, puts every window back in place and restarts the shortcuts, for when something goes wrong.
+- **Search Settings.** The search box finds any setting on any page.
+
+### Fixes
+
+- **Plugging in or unplugging a monitor puts windows back in place.** Glide laid windows out once, while Windows was still moving them, so some stayed in the wrong place until Glide restarted. It now lays them out again as Windows settles, after waking up too.
+
 ## 0.11.1 — 2026-10-20
 
 ### Changes

@@ -24,8 +24,16 @@
             OpenPaneLength="220"
             IsPaneToggleButtonVisible="False"
             SelectionChanged="OnNavigationSelectionChanged">
+            <NavigationView.AutoSuggestBox>
+                <AutoSuggestBox x:Name="Search" QueryIcon="Find" TextChanged="OnSearchChanged" />
+            </NavigationView.AutoSuggestBox>
             <NavigationView.MenuItems>
                 <NavigationViewItem Content="General" Tag="General" Icon="Setting" />
+                <NavigationViewItem Content="Top bar" Tag="TopBar">
+                    <NavigationViewItem.Icon>
+                        <FontIcon Glyph="&#xE737;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
                 <NavigationViewItem Content="Shortcuts" Tag="Shortcuts" Icon="Keyboard" />
                 <NavigationViewItem Content="App rules" Tag="Rules" Icon="AllApps" />
             </NavigationView.MenuItems>

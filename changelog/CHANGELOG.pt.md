@@ -2,6 +2,19 @@
 
 Novidades de cada versão do Glide para Windows. O Glide mostra as novas entradas uma vez após se atualizar, e as notas de cada versão no GitHub vêm daqui, então escreva para quem usa o Glide. Adicione uma entrada para cada mudança que vale a pena conhecer na próxima versão antes de criar a tag. Esta é uma tradução de CHANGELOG.md, que é o original.
 
+## 0.12.0 — 2026-12-03
+
+### Novidades
+
+- **Uma barra em cada monitor.** Ative-a em Configurações › Barra superior ou com Win+Ctrl+B. Ela mostra seus espaços de trabalho (clique em um para alternar), um mapa das colunas, os ícones das janelas, o layout e o app em primeiro plano, e o que você escolher entre: o que está tocando, seu uso do Claude, CPU, memória, GPU, disco, rede, volume, bateria e o relógio. Passe o mouse sobre um número para ver mais, como os apps que mais usam CPU ou memória, e clique para abrir o Gerenciador de Tarefas, as Configurações ou o calendário. Escolha os itens e a ordem deles, a posição, o tamanho e as cores da barra, quais monitores têm uma e se ela é translúcida. As janelas ficam ao lado dela, e ela sai da frente de apps em tela cheia.
+- **Os limites do seu plano do Claude na barra.** Quando o Claude Code está conectado no seu PC, a barra mostra quanto você usou dos limites de 5 horas e semanal, e ao passar o mouse mostra quando cada um renova, além dos tokens, sessões e modelos de hoje. O Glide envia o login do Claude Code só para a Anthropic e nunca o renova, e os registros do Claude Code nunca saem do seu PC. Ele lê o mesmo uso que o /usage do Claude Code mostra, que a Anthropic pode mudar.
+- **Redefina o Glide sem fechá-lo.** Win+Ctrl+Shift+Backspace, ou Redefinir o Glide no menu da bandeja, coloca cada janela de volta no lugar e reinicia os atalhos, para quando algo dá errado.
+- **Pesquise nas configurações.** A caixa de pesquisa encontra qualquer configuração em qualquer página.
+
+### Correções
+
+- **Conectar ou desconectar um monitor coloca as janelas de volta no lugar.** O Glide organizava as janelas uma só vez, enquanto o Windows ainda as movia, e algumas ficavam no lugar errado até reiniciar o Glide. Agora ele as organiza de novo quando o Windows termina, inclusive ao acordar.
+
 ## 0.11.1 — 2026-10-20
 
 ### Mudanças
