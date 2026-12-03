@@ -65,7 +65,9 @@ internal sealed class TopBars(GlideHost host)
         while (windows.Count < bars.Count)
         {
             var window = new Window();
-            windows.Add(new Shown(window, Overlay.Prepare(window, topmost: false, activates: false)));
+            var handle = Overlay.Prepare(window, topmost: false, activates: false);
+            OverlayWindows.HideBorder(handle);
+            windows.Add(new Shown(window, handle));
         }
         for (var i = 0; i < windows.Count; i++)
         {
@@ -83,6 +85,8 @@ internal sealed class TopBars(GlideHost host)
             {
                 shown.Window.AppWindow.MoveAndResize(new RectInt32((int)frame.X, (int)frame.Y, (int)frame.Width, (int)frame.Height));
                 shown.Window.AppWindow.Show(activateWindow: false);
+                // WinUI puts the border back as it shows the window.
+                OverlayWindows.HideBorder(shown.Handle);
             }
             shown.Bar = bar;
         }
