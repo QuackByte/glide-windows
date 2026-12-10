@@ -20,8 +20,11 @@ public enum TopBarItem
     Gpu,
     Disk,
     Network,
+    Bluetooth,
     Volume,
     Battery,
+    MicCamera,
+    NextEvent,
     Clock,
 }
 
@@ -110,8 +113,11 @@ public static class TopBarItems
         TopBarItem.Gpu => T("GPU"),
         TopBarItem.Disk => T("Disk"),
         TopBarItem.Network => T("Network"),
+        TopBarItem.Bluetooth => T("Bluetooth"),
         TopBarItem.Volume => T("Volume"),
         TopBarItem.Battery => T("Battery"),
+        TopBarItem.MicCamera => T("Microphone and camera in use"),
+        TopBarItem.NextEvent => T("Next event"),
         TopBarItem.Clock => T("Clock"),
         _ => item.ToString(),
     };
@@ -127,7 +133,11 @@ public static class TopBarItems
         TopBarItem.ClaudeUsage => T("Your plan's 5-hour and weekly limits, using Claude Code's sign-in on this PC, and today's tokens from its logs. The sign-in is only sent to Anthropic; the logs never leave your computer."),
         TopBarItem.Disk => T("Space used on the Windows drive."),
         TopBarItem.Network => T("The connection, and how fast data is coming in and going out."),
+        TopBarItem.Bluetooth => T("While Bluetooth is on: the devices connected, with their battery when they report it. Click for Bluetooth settings."),
         TopBarItem.Volume => T("Click to mute; scroll over it to change the volume."),
+        TopBarItem.MicCamera => T("Shows only while an app is using your microphone or camera, and which one. Click for Windows' privacy settings."),
+        TopBarItem.NextEvent => T("The event going on or coming up in the next 12 hours, from Windows' calendars and the calendar links below. Click to join an online meeting."),
+        TopBarItem.Clock => T("Hover for this month's calendar and what's on today."),
         _ => null,
     };
 

@@ -2,6 +2,16 @@
 
 Neuigkeiten in jeder Version von Glide für Windows. Glide zeigt die neuen Einträge einmal nach einem Update an, und die Hinweise zu jedem Release auf GitHub stammen von hier. Dies ist eine Übersetzung von CHANGELOG.md, das Original ist die englische Datei.
 
+## 0.13.0
+
+### Neu
+
+- **Drei weitere Elemente für die obere Leiste.** Wähle sie unter Einstellungen › Obere Leiste.
+- **Mikrofon und Kamera in Benutzung:** ein orangefarbenes Symbol, solange eine App sie benutzt; beim Darüberfahren steht, welche. Klicke für die Datenschutzeinstellungen von Windows.
+- **Bluetooth:** die verbundenen Geräte, mit ihrem Akkustand, wenn sie ihn melden, orange, wenn einer fast leer ist. Fahre darüber für den Akkustand jedes Geräts.
+- **Nächster Termin:** die laufende oder nächste Besprechung, mit der Zeit bis zum Beginn, aus den Kalendern der Konten, die Windows hinzugefügt wurden, und den Kalenderlinks, die du in den Einstellungen einfügst (die iCal-Adressen von Google Kalender und Outlook). Klicke, um einer Onlinebesprechung beizutreten.
+- **Die Karte der Uhr zeigt den Monat,** mit dem heutigen Tag markiert, und die Termine von heute und morgen.
+
 ## 0.12.2 — 2026-12-03
 
 ### Änderungen
