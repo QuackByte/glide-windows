@@ -678,6 +678,7 @@ internal sealed class WindowManager : IDisposable
             var style = new TopBarStyle(items, settings.TopBarOrdered, settings.TopBarSize, settings.TopBarTheme, settings.TopBarTranslucent, FocusRingColor())
             {
                 CalendarLinks = [.. settings.CalendarLinks.Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim())],
+                Bluetooth = settings.TopBarBluetooth,
             };
             fullscreenDevice = FullscreenDevice();
             foreach (var display in displays)
@@ -730,8 +731,8 @@ internal sealed class WindowManager : IDisposable
                 });
             }
         }
-        // The calendar links too, so the bars read new ones without drawing again.
-        var key = string.Join("|", bars.Select(b => $"{b.Frame}{b.Content}")) + "|" + string.Join(" ", settings.CalendarLinks);
+        // The calendar links and Bluetooth's look too, so the bars take them without drawing again.
+        var key = string.Join("|", bars.Select(b => $"{b.Frame}{b.Content}")) + "|" + string.Join(" ", settings.CalendarLinks) + "|" + settings.TopBarBluetooth;
         if (key == lastTopBars) return;
         lastTopBars = key;
         TopBarsChanged?.Invoke(bars);
@@ -1671,6 +1672,8 @@ public sealed record TopBarStyle(IReadOnlySet<TopBarItem> Items, IReadOnlyList<T
 {
     /// <summary>The calendar links to read for the next event; changing them doesn't draw the bars again.</summary>
     public IReadOnlyList<string> CalendarLinks { get; init; } = [];
+    /// <summary>Bluetooth devices as icons or names; changing it doesn't draw the bars again.</summary>
+    public BluetoothLabel Bluetooth { get; init; }
 
     public bool Shows(TopBarItem item) => Items.Contains(item);
 

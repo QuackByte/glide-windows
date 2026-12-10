@@ -96,6 +96,21 @@ public static class TopBarItems
         return list;
     }
 
+    /// <summary>
+    /// The order with an item dropped on another of its group: in that one's place, the ones
+    /// between shifting toward where it was. Unchanged across groups or onto itself.
+    /// </summary>
+    public static IReadOnlyList<TopBarItem> MoveTo(IReadOnlyList<TopBarItem> order, TopBarItem item, TopBarItem target)
+    {
+        var list = order.ToList();
+        var from = list.IndexOf(item);
+        var to = list.IndexOf(target);
+        if (from < 0 || to < 0 || from == to || item.Group() != target.Group()) return order;
+        list.RemoveAt(from);
+        list.Insert(to, item);
+        return list;
+    }
+
     /// <summary>Items that change by themselves (CPU, the clock…), refreshed every couple of seconds rather than when windows change.</summary>
     public static bool IsLive(this TopBarItem item) => item >= TopBarItem.NowPlaying;
 

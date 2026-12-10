@@ -176,4 +176,22 @@ public class TopBarTests
         Assert.Same(order, TopBarItems.Move(order, TopBarItem.NowPlaying, -1));
         Assert.Same(order, TopBarItems.Move(order, TopBarItem.Layout, 1));
     }
+
+    [Fact]
+    public void DroppingTakesTheTargetsPlace()
+    {
+        var order = TopBarItems.Ordered(null);
+        int At(IReadOnlyList<TopBarItem> list, TopBarItem item) => list.ToList().IndexOf(item);
+        // Later: lands after the target. Earlier: before it.
+        var later = TopBarItems.MoveTo(order, TopBarItem.Cpu, TopBarItem.Disk);
+        Assert.Equal(At(order, TopBarItem.Disk), At(later, TopBarItem.Cpu));
+        Assert.Equal(At(later, TopBarItem.Disk) + 1, At(later, TopBarItem.Cpu));
+        var earlier = TopBarItems.MoveTo(order, TopBarItem.Clock, TopBarItem.Cpu);
+        Assert.Equal(At(order, TopBarItem.Cpu), At(earlier, TopBarItem.Clock));
+        Assert.Equal(At(earlier, TopBarItem.Cpu) - 1, At(earlier, TopBarItem.Clock));
+        Assert.Equal(order.Count, earlier.Count);
+        // Not across groups, nor onto itself.
+        Assert.Same(order, TopBarItems.MoveTo(order, TopBarItem.Workspaces, TopBarItem.Cpu));
+        Assert.Same(order, TopBarItems.MoveTo(order, TopBarItem.Cpu, TopBarItem.Cpu));
+    }
 }

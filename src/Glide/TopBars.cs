@@ -54,6 +54,8 @@ internal sealed class TopBars(GlideHost host)
     private DeviceUse.InUse? inUse;
     private BluetoothDevices.State? bluetoothState;
     private bool bluetoothReading, calendarReading;
+    /// <summary>How the devices were last shown, to show them again at once when the setting changes.</summary>
+    private BluetoothLabel? bluetoothLabel;
     /// <summary>The calendar links last read, to read again at once when they change.</summary>
     private string calendarLinks = "";
     /// <summary>The event the bar shows, for its card and its click.</summary>
@@ -85,6 +87,7 @@ internal sealed class TopBars(GlideHost host)
     public void Show(IReadOnlyList<TopBar> bars)
     {
         current = bars;
+        if (bluetoothLabel is { } label && label != BluetoothLabelSetting) ShowBluetooth(bluetoothState);
         while (windows.Count < bars.Count)
         {
             var window = new Window();
@@ -173,16 +176,16 @@ internal sealed class TopBars(GlideHost host)
             switch (item)
             {
                 case TopBarItem.Workspaces:
-                    left.Children.Add(Workspaces(bar, palette, accent, onAccent));
+                    left.Children.Add(Reorderable(Workspaces(bar, palette, accent, onAccent), item, left));
                     break;
                 case TopBarItem.Minimap when bar.Tiles.Count > 0:
-                    left.Children.Add(TileMap(bar, palette, accent));
+                    left.Children.Add(Reorderable(TileMap(bar, palette, accent), item, left));
                     break;
                 case TopBarItem.Minimap when bar.Columns.Count > 0:
-                    left.Children.Add(Minimap(bar, palette, accent));
+                    left.Children.Add(Reorderable(Minimap(bar, palette, accent), item, left));
                     break;
                 case TopBarItem.WindowIcons when bar.Windows.Count > 0:
-                    left.Children.Add(WindowIcons(bar, palette));
+                    left.Children.Add(Reorderable(WindowIcons(bar, palette), item, left));
                     break;
                 case TopBarItem.Layout when bar.Layout.Length > 0:
                     // An icon of the layout, and the number of columns when tiled; the words are in the tooltip.
@@ -194,7 +197,7 @@ internal sealed class TopBars(GlideHost host)
                     Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(layout, bar.Layout);
                     var device = bar.Device;
                     layout.Click += (_, _) => host.ToggleLayoutOn(device);
-                    left.Children.Add(layout);
+                    left.Children.Add(Reorderable(layout, item, left));
                     break;
             }
         }
@@ -245,6 +248,7 @@ internal sealed class TopBars(GlideHost host)
                 withIcon.Children.Add(icon);
                 withIcon.Children.Add(text);
                 content = withIcon;
+                rows.AddOrUpdate(text, withIcon);
             }
             FrameworkElement element = content;
             switch (item)
@@ -307,11 +311,75 @@ internal sealed class TopBars(GlideHost host)
             shown.Live[item] = (text, icon, element);
             ShowLive(shown.Live[item], item);
             if (item == TopBarItem.ClaudeUsage) ShowClaudeBars(shown, palette);
-            right.Children.Add(element);
+            right.Children.Add(Reorderable(element, item, right));
         }
         Grid.SetColumn(right, 2);
         grid.Children.Add(right);
         shown.Window.Content = grid;
+    }
+
+    /// <summary>The item being moved with Ctrl + drag: its wrapper, where the pointer went down, and its row.</summary>
+    private (TopBarItem Item, Border Wrapper, Panel Row, double StartX)? moving;
+
+    /// <summary>
+    /// An item in a wrapper that Ctrl + drag moves along its side of the bar, onto another item's
+    /// place. Taking the pointer from the item keeps that click from doing what a click does.
+    /// </summary>
+    private Border Reorderable(UIElement element, TopBarItem item, Panel row)
+    {
+        var wrapper = new Border { Child = element, Tag = item, Background = new SolidColorBrush(Colors.Transparent) };
+        wrapper.AddHandler(UIElement.PointerPressedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
+        {
+            var point = e.GetCurrentPoint(row);
+            // Ctrl's state from Windows itself: the bar never has the keyboard, so the event's own modifiers can miss it.
+            if (!point.Properties.IsLeftButtonPressed || (GetAsyncKeyState(0x11) & 0x8000) == 0) return;
+            // The button under the pointer has it already; it lets go first (and so won't click).
+            for (var holder = e.OriginalSource as DependencyObject; holder is not null && holder != wrapper; holder = VisualTreeHelper.GetParent(holder))
+                if (holder is UIElement inner) inner.ReleasePointerCapture(e.Pointer);
+            if (!wrapper.CapturePointer(e.Pointer)) return;
+            moving = (item, wrapper, row, point.Position.X);
+            wrapper.RenderTransform = new TranslateTransform();
+            wrapper.Opacity = 0.7;
+            Canvas.SetZIndex(wrapper, 1);
+            e.Handled = true;
+        }), handledEventsToo: true);
+        wrapper.AddHandler(UIElement.PointerMovedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
+        {
+            if (moving?.Wrapper != wrapper || wrapper.RenderTransform is not TranslateTransform shift) return;
+            shift.X = e.GetCurrentPoint(row).Position.X - moving.Value.StartX;
+            e.Handled = true;
+        }), handledEventsToo: true);
+        wrapper.AddHandler(UIElement.PointerReleasedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, e) =>
+        {
+            if (moving?.Wrapper != wrapper) return;
+            e.Handled = true;
+            // Where the item's middle was let go: on another item of the row, it takes that one's place.
+            var middle = wrapper.TransformToVisual(row).TransformPoint(new Windows.Foundation.Point(wrapper.ActualWidth / 2, 0)).X;
+            var target = row.Children.OfType<Border>().FirstOrDefault(other =>
+            {
+                if (other == wrapper || other.Tag is not TopBarItem) return false;
+                var left = other.TransformToVisual(row).TransformPoint(new Windows.Foundation.Point(0, 0)).X;
+                return middle >= left && middle < left + other.ActualWidth;
+            })?.Tag as TopBarItem?;
+            EndMoving();
+            // After this event: moving it draws the bars again, this one with them.
+            if (target is { } place) wrapper.DispatcherQueue.TryEnqueue(() => host.MoveTopBarItem(item, place));
+        }), handledEventsToo: true);
+        wrapper.PointerCaptureLost += (_, _) => { if (moving?.Wrapper == wrapper) EndMoving(); };
+        return wrapper;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
+
+    private void EndMoving()
+    {
+        if (moving is not { } move) return;
+        moving = null;
+        move.Wrapper.RenderTransform = null;
+        move.Wrapper.Opacity = 1;
+        Canvas.SetZIndex(move.Wrapper, 0);
+        move.Wrapper.ReleasePointerCaptures();
     }
 
     private StackPanel Workspaces(TopBar bar, Palette palette, Color accent, Color onAccent)
@@ -834,27 +902,76 @@ internal sealed class TopBars(GlideHost host)
         });
     }
 
+    private BluetoothLabel BluetoothLabelSetting => current.FirstOrDefault()?.Style.Bluetooth ?? BluetoothLabel.Icons;
+
     /// <summary>
-    /// Hidden with Bluetooth off (or none); the icon alone with nothing connected; one device's name
-    /// and battery, or how many are connected.
+    /// Hidden with Bluetooth off (or none); the Bluetooth icon alone with nothing connected; each
+    /// connected device as an icon of what it is, or by name (as picked in settings), with its
+    /// battery when it reports it.
     /// </summary>
     private void ShowBluetooth(BluetoothDevices.State? state)
     {
         bluetoothState = state;
+        var label = bluetoothLabel = BluetoothLabelSetting;
         if (state is not { On: true })
         {
             Set(TopBarItem.Bluetooth, null);
             return;
         }
-        var text = state.Connected switch
+        // The devices themselves are drawn by ShowBluetoothParts; this text is what the item says in words.
+        var text = string.Join(" · ", state.Connected.Select(device =>
+            device.Battery is { } level ? $"{device.Name} {T("{0}%", level)}" : device.Name));
+        // The devices' own icons say it's Bluetooth; with none connected, or by name, Bluetooth's icon does.
+        var icons = label == BluetoothLabel.Icons && state.Connected.Count > 0;
+        Set(TopBarItem.Bluetooth, text, glyph: icons ? null : Glyphs.Bluetooth);
+    }
+
+    /// <summary>The row holding a live item's icon and text, for items that add parts beside them.</summary>
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<TextBlock, StackPanel> rows = new();
+
+    /// <summary>Marks the elements ShowBluetoothParts adds, to take them out again.</summary>
+    private static readonly object BluetoothPart = new();
+
+    /// <summary>
+    /// Each connected device after Bluetooth's place in the bar: its icon or name, and its battery,
+    /// amber or red when that one runs low.
+    /// </summary>
+    private void ShowBluetoothParts(StackPanel panel, TextBlock block, FontIcon icon)
+    {
+        for (var i = panel.Children.Count - 1; i >= 0; i--)
+            if (panel.Children[i] is FrameworkElement { Tag: var tag } && ReferenceEquals(tag, BluetoothPart)) panel.Children.RemoveAt(i);
+        if (bluetoothState is not { On: true, Connected.Count: > 0 } state) return;
+        block.Visibility = Visibility.Collapsed;
+        var icons = bluetoothLabel == BluetoothLabel.Icons;
+        var textBrush = block.Tag as Brush ?? block.Foreground;
+        TextBlock Words(string words, Brush brush) =>
+            new() { Text = words, FontSize = block.FontSize, Foreground = brush, VerticalAlignment = VerticalAlignment.Center, Tag = BluetoothPart };
+        // Several names share the room, so each gets less of it.
+        var room = state.Connected.Count > 1 ? 14 : 22;
+        for (var i = 0; i < state.Connected.Count; i++)
         {
-            [] => "",
-            [var only] => only.Battery is { } level ? $"{Shorten(only.Name, 22)} {T("{0}%", level)}" : Shorten(only.Name, 22),
-            var several => T("{0} devices", several.Count),
-        };
-        // A device running low turns the item amber.
-        var low = state.Connected.Any(d => d.Battery is <= 20);
-        Set(TopBarItem.Bluetooth, text, color: low ? amber : null, glyph: Glyphs.Bluetooth);
+            var device = state.Connected[i];
+            if (i > 0 && !icons) panel.Children.Add(Words("·", textBrush));
+            var part = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Tag = BluetoothPart };
+            if (i > 0 && icons) part.Margin = new Thickness(6, 0, 0, 0);
+            if (icons)
+                part.Children.Add(new FontIcon
+                {
+                    FontFamily = icon.FontFamily,
+                    FontSize = icon.FontSize,
+                    Glyph = Glyphs.Of(device.Kind),
+                    Foreground = icon.Tag as Brush ?? icon.Foreground,
+                    VerticalAlignment = VerticalAlignment.Center,
+                });
+            else part.Children.Add(Words(Shorten(device.Name, room), textBrush));
+            if (device.Battery is { } level)
+            {
+                var warning = level switch { <= 10 => red, <= 20 => amber, _ => (Color?)null };
+                part.Children.Add(Words(T("{0}%", level), warning is { } color ? new SolidColorBrush(color) : textBrush));
+            }
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(part, device.Battery is { } percent ? $"{device.Name} {T("{0}%", percent)}" : device.Name);
+            panel.Children.Add(part);
+        }
     }
 
     private StackPanel BluetoothCard(BluetoothDevices.State state, Palette palette)
@@ -866,7 +983,9 @@ internal sealed class TopBars(GlideHost host)
         {
             var battery = device.Battery is { } level ? T("{0}%", level) : T("Connected");
             var color = device.Battery switch { <= 10 => red, <= 20 => amber, _ => palette.Secondary };
-            card.Children.Add(Row(CardLine(device.Name, palette.Text), CardLine(battery, color), top: 6));
+            var name = CardLine("", palette.Text);
+            WithIcons(name, $"{Glyphs.Of(device.Kind)}  {device.Name}");
+            card.Children.Add(Row(name, CardLine(battery, color), top: 6));
             if (device.Battery is { } percent)
             {
                 var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = percent, Height = 4, MinHeight = 4 };
@@ -1178,12 +1297,38 @@ internal sealed class TopBars(GlideHost host)
             icon.Glyph = glyph ?? "";
             icon.Visibility = glyph is null ? Visibility.Collapsed : Visibility.Visible;
             icon.Foreground = color is { } tint ? new SolidColorBrush(tint) : icon.Tag as Brush ?? icon.Foreground;
+            if (item == TopBarItem.Bluetooth && rows.TryGetValue(block, out var row)) ShowBluetoothParts(row, block, icon);
         }
         // Empty text shows the item with just its icon (muted volume) or its own parts (Claude's bars); null hides it.
         target.Visibility = text is null || text.Length == 0 && glyph is null && item != TopBarItem.ClaudeUsage ? Visibility.Collapsed : Visibility.Visible;
         // An open tooltip follows along: text in place, Claude's card drawn again.
         if (ToolTipService.GetToolTip(target) is ToolTip { IsOpen: true } open)
             open.Content = TipContent(item, IsDarkElement(open) ? darkPalette : lightPalette);
+    }
+
+    /// <summary>A text block's text, with any of Segoe Fluent Icons' glyphs in it (the private use area) drawn in that font.</summary>
+    private static void WithIcons(TextBlock block, string text)
+    {
+        static bool IsGlyph(char c) => c is >= '\uE000' and <= '\uF8FF';
+        if (!text.Any(IsGlyph))
+        {
+            block.Text = text;
+            return;
+        }
+        block.Inlines.Clear();
+        for (var start = 0; start < text.Length;)
+        {
+            var glyph = IsGlyph(text[start]);
+            var end = start;
+            while (end < text.Length && IsGlyph(text[end]) == glyph) end++;
+            var run = new Microsoft.UI.Xaml.Documents.Run { Text = text[start..end] };
+            if (glyph)
+            {
+                run.FontFamily = new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets");
+            }
+            block.Inlines.Add(run);
+            start = end;
+        }
     }
 
     /// <summary>Segoe Fluent Icons, the icons Windows itself uses.</summary>
@@ -1193,6 +1338,21 @@ internal sealed class TopBars(GlideHost host)
         public const string WiFi = "\uE701", Ethernet = "\uE839", Network = "\uE774", Offline = "\uF384";
         public const string Muted = "\uE74F", Music = "\uE8D6", Paused = "\uE769";
         public const string Microphone = "\uE720", Camera = "\uE714", Bluetooth = "\uE702", Calendar = "\uE787";
+
+        /// <summary>A Bluetooth device's icon: headphones, a mouse… or Bluetooth's own when it doesn't say.</summary>
+        public static string Of(BluetoothKind kind) => kind switch
+        {
+            BluetoothKind.Headphones => "\uE7F6",
+            BluetoothKind.Headset => "\uE95B",
+            BluetoothKind.Speaker => "\uE7F5",
+            BluetoothKind.Keyboard => "\uE765",
+            BluetoothKind.Mouse => "\uE962",
+            BluetoothKind.Gamepad => "\uE7FC",
+            BluetoothKind.Phone => "\uE8EA",
+            BluetoothKind.Computer => "\uE7F8",
+            BluetoothKind.Pen => "\uEDC6",
+            _ => Bluetooth,
+        };
 
         /// <summary>The speaker with as many waves as the volume.</summary>
         public static string Volume(int percent) => percent switch { < 34 => "\uE993", < 67 => "\uE994", _ => "\uE995" };
