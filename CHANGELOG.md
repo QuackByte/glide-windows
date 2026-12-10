@@ -2,6 +2,13 @@
 
 What's new in each version of Glide for Windows. Glide shows the new entries once after it updates, and each release's notes on GitHub come from here, so write for people using Glide. Add an entry for every change worth knowing about under the next version before tagging it, and translate it in each file of `changelog/` (`CHANGELOG.es.md`, `CHANGELOG.fr.md` and so on, same versions, sections and links): Glide shows the notes in its own language, and a test checks they match this file. The GitHub notes stay English.
 
+## 0.14.0 — 2026-12-10
+
+### New
+
+- **Bluetooth shows every device connected,** instead of "2 devices": an icon of what each one is (headphones, a mouse, a keyboard…), or its name if you prefer (Settings › Top bar › Show devices as), each with its battery. Only the device running low turns amber or red. Hover to see which icon is which.
+- **Rearrange the top bar by dragging.** Drag an item's card in Settings › Top bar onto another to take its place, or hold Ctrl and drag the item in the bar itself.
+
 ## 0.13.0 — 2026-12-10
 
 ### New

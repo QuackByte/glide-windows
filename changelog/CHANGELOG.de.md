@@ -2,6 +2,13 @@
 
 Neuigkeiten in jeder Version von Glide für Windows. Glide zeigt die neuen Einträge einmal nach einem Update an, und die Hinweise zu jedem Release auf GitHub stammen von hier. Dies ist eine Übersetzung von CHANGELOG.md, das Original ist die englische Datei.
 
+## 0.14.0 — 2026-12-10
+
+### Neu
+
+- **Bluetooth zeigt jedes verbundene Gerät,** statt „2 Geräte“: ein Symbol dafür, was es ist (Kopfhörer, Maus, Tastatur…), oder auf Wunsch seinen Namen (Einstellungen › Obere Leiste › Geräte anzeigen als), jeweils mit Akkustand. Nur das Gerät mit wenig Akku wird gelb oder rot. Fahre darüber, um zu sehen, welches Symbol welches Gerät ist.
+- **Ordne die obere Leiste per Ziehen neu.** Ziehe die Karte eines Elements in Einstellungen › Obere Leiste auf eine andere, um ihren Platz einzunehmen, oder halte Strg gedrückt und ziehe das Element in der Leiste selbst.
+
 ## 0.13.0 — 2026-12-10
 
 ### Neu
