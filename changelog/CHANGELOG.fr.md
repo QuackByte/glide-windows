@@ -2,6 +2,13 @@
 
 Ce fichier est la traduction française de CHANGELOG.md, qui reste l’original. Il présente les nouveautés de chaque version de Glide pour Windows. Glide affiche les nouvelles entrées une seule fois après une mise à jour, et les notes de chaque version sur GitHub en sont issues.
 
+## 0.14.0 — 2026-12-10
+
+### Nouveautés
+
+- **Le Bluetooth affiche tous les appareils connectés,** au lieu de « 2 appareils » : une icône de ce qu'est chacun (casque, souris, clavier…), ou son nom si vous préférez (Paramètres › Barre supérieure › Afficher les appareils en), chacun avec sa batterie. Seul l'appareil presque déchargé passe en ambre ou en rouge. Survolez pour voir quelle icône correspond à quoi.
+- **Réorganisez la barre supérieure en faisant glisser.** Faites glisser la carte d'un élément dans Paramètres › Barre supérieure sur une autre pour prendre sa place, ou maintenez Ctrl et faites glisser l'élément dans la barre elle-même.
+
 ## 0.13.0 — 2026-12-10
 
 ### Nouveautés
