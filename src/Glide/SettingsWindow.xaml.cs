@@ -222,7 +222,7 @@ public sealed partial class SettingsWindow : Window
         barControls.Add(translucent);
         Card(T("Translucent"), T("The desktop shows through the bar, blurred."), translucent, compact: true);
         Section(T("Show in the bar"));
-        Add(Text(T("In the bar's order: the arrows move an item along its side of the bar."), secondary: true));
+        Add(Text(T("In the bar's order. Drag an item, or use its arrows, to move it along its side of the bar; in the bar itself, Ctrl + drag it."), secondary: true));
         var order = settings.TopBarOrdered;
         foreach (var item in order)
         {
@@ -251,12 +251,24 @@ public sealed partial class SettingsWindow : Window
             UIElement control = item == TopBarItem.FocusedApp
                 ? shows
                 : Row(Arrow("\uE70E", T("Move earlier"), -1), Arrow("\uE70D", T("Move later"), 1), shows);
-            Card(item.Title(), item.Description(), control, compact: true);
+            if (Card(item.Title(), item.Description(), control, compact: true) is { } card && item != TopBarItem.FocusedApp)
+                DragToReorder(card, item);
             if (item == TopBarItem.Workspaces)
             {
                 var empty = Toggle(settings.TopBarEmptyWorkspaces, on => { settings.TopBarEmptyWorkspaces = on; Apply(); });
                 barControls.Add(empty);
                 Card(T("Show empty workspaces"), T("All nine numbers, the empty ones greyed out. Off: only workspaces with windows, and the one you're on."), empty, compact: true);
+            }
+            if (item == TopBarItem.Bluetooth)
+            {
+                var label = Choice([T("Icons"), T("Names")], (int)settings.TopBarBluetooth, 220);
+                label.SelectionChanged += (_, _) =>
+                {
+                    settings.TopBarBluetooth = (BluetoothLabel)Math.Max(label.SelectedIndex, 0);
+                    Apply();
+                };
+                barControls.Add(label);
+                Card(T("Show devices as"), T("An icon of what each device is (headphones, a mouse, a keyboard…), or its name. Both with the battery, when the device reports it."), label, compact: true);
             }
             if (item == TopBarItem.NextEvent)
             {
@@ -726,11 +738,12 @@ public sealed partial class SettingsWindow : Window
         return block;
     }
 
-    private void Card(string title, string? description, UIElement? control, bool compact = false)
+    /// <summary>A setting's card, or null when a search leaves it out.</summary>
+    private Border? Card(string title, string? description, UIElement? control, bool compact = false)
     {
         if (search is not null)
         {
-            if (!Matches(title, description)) return;
+            if (!Matches(title, description)) return null;
             searchMatches++;
             // Where it lives, above the first match there: "Top bar › Appearance".
             if (!searchPageShown || !searchSectionShown)
@@ -764,7 +777,7 @@ public sealed partial class SettingsWindow : Window
             grid.Children.Add(element);
         }
 
-        Page.Children.Add(new Border
+        var card = new Border
         {
             Child = grid,
             Padding = compact ? new Thickness(16, 8, 16, 8) : new Thickness(16, 14, 16, 14),
@@ -773,7 +786,50 @@ public sealed partial class SettingsWindow : Window
             BorderThickness = new Thickness(1),
             Background = (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
             BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
-        });
+        };
+        Page.Children.Add(card);
+        return card;
+    }
+
+    /// <summary>The bar item being dragged in the list, for the cards it passes over.</summary>
+    private TopBarItem? draggedItem;
+
+    /// <summary>A bar item's card can be dragged onto another of its side of the bar to take its place.</summary>
+    private void DragToReorder(Border card, TopBarItem item)
+    {
+        card.CanDrag = true;
+        card.AllowDrop = true;
+        var normal = card.BorderBrush;
+        bool Accepts() => draggedItem is { } dragged && dragged != item && dragged.Group() == item.Group();
+        card.DragStarting += (_, e) =>
+        {
+            draggedItem = item;
+            e.Data.SetText(item.ToString());
+            e.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+        };
+        card.DropCompleted += (_, _) => draggedItem = null;
+        card.DragOver += (_, e) =>
+        {
+            if (!Accepts())
+            {
+                e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
+                return;
+            }
+            e.AcceptedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+            e.DragUIOverride.IsCaptionVisible = false;
+            e.DragUIOverride.IsGlyphVisible = false;
+            card.BorderBrush = (Brush)Application.Current.Resources["AccentFillColorDefaultBrush"];
+        };
+        card.DragLeave += (_, _) => card.BorderBrush = normal;
+        card.Drop += (_, _) =>
+        {
+            card.BorderBrush = normal;
+            if (!Accepts() || draggedItem is not { } dragged) return;
+            draggedItem = null;
+            settings.TopBarOrder = [.. TopBarItems.MoveTo(settings.TopBarOrdered, dragged, item).Select(i => i.ToString())];
+            Apply();
+            Render();
+        };
     }
 
     private static ToggleSwitch Toggle(bool value, Action<bool> changed)

@@ -66,6 +66,8 @@ public sealed class Settings
     public TopBarMonitors TopBarMonitors { get; set; } = TopBarMonitors.All;
     /// <summary>Calendar addresses (.ics, webcal://) for the bar's next event and the clock's card, besides Windows' own calendars.</summary>
     public List<string> CalendarLinks { get; set; } = [];
+    /// <summary>"Icons" shows each connected Bluetooth device as an icon of what it is; "Names" by its name. Both with the battery.</summary>
+    public BluetoothLabel TopBarBluetooth { get; set; } = BluetoothLabel.Icons;
     [JsonIgnore]
     public IReadOnlyList<TopBarItem> TopBarOrdered => Core.TopBarItems.Ordered(TopBarOrder);
     /// <summary><see cref="TopBarItems"/> as items; unknown names are left out.</summary>

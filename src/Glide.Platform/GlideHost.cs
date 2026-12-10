@@ -284,6 +284,19 @@ public sealed class GlideHost : IDisposable
         SettingsChanged?.Invoke();
     }
 
+    /// <summary>Puts a bar item in another's place (Ctrl + dragging it in the bar), and remembers it.</summary>
+    public void MoveTopBarItem(TopBarItem item, TopBarItem target)
+    {
+        var changed = Settings;
+        var order = changed.TopBarOrdered;
+        var moved = TopBarItems.MoveTo(order, item, target);
+        if (ReferenceEquals(moved, order)) return;
+        changed.TopBarOrder = [.. moved.Select(i => i.ToString())];
+        Log.Info($"Moving {item} to {target}'s place in the top bar");
+        ApplySettings(changed);
+        SettingsChanged?.Invoke();
+    }
+
     /// <summary>Switches a monitor to a workspace (a click on its top bar).</summary>
     public void ActivateWorkspace(string device, int number)
     {
