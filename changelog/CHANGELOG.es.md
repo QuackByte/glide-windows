@@ -2,7 +2,7 @@
 
 Novedades de cada versión de Glide para Windows. Glide muestra las entradas nuevas una sola vez tras actualizarse, y las notas de cada versión en GitHub salen de aquí. Esta es una traducción de CHANGELOG.md, que es el original.
 
-## 0.13.0
+## 0.13.0 — 2026-12-10
 
 ### Novedades
 

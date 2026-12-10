@@ -2,7 +2,7 @@
 
 Ce fichier est la traduction française de CHANGELOG.md, qui reste l’original. Il présente les nouveautés de chaque version de Glide pour Windows. Glide affiche les nouvelles entrées une seule fois après une mise à jour, et les notes de chaque version sur GitHub en sont issues.
 
-## 0.13.0
+## 0.13.0 — 2026-12-10
 
 ### Nouveautés
 
