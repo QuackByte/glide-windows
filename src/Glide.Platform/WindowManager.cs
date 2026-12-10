@@ -675,7 +675,10 @@ internal sealed class WindowManager : IDisposable
         if (IsEnabled && settings.TopBar)
         {
             var items = settings.TopBarShows;
-            var style = new TopBarStyle(items, settings.TopBarOrdered, settings.TopBarSize, settings.TopBarTheme, settings.TopBarTranslucent, FocusRingColor());
+            var style = new TopBarStyle(items, settings.TopBarOrdered, settings.TopBarSize, settings.TopBarTheme, settings.TopBarTranslucent, FocusRingColor())
+            {
+                CalendarLinks = [.. settings.CalendarLinks.Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim())],
+            };
             fullscreenDevice = FullscreenDevice();
             foreach (var display in displays)
             {
@@ -727,7 +730,8 @@ internal sealed class WindowManager : IDisposable
                 });
             }
         }
-        var key = string.Join("|", bars.Select(b => $"{b.Frame}{b.Content}"));
+        // The calendar links too, so the bars read new ones without drawing again.
+        var key = string.Join("|", bars.Select(b => $"{b.Frame}{b.Content}")) + "|" + string.Join(" ", settings.CalendarLinks);
         if (key == lastTopBars) return;
         lastTopBars = key;
         TopBarsChanged?.Invoke(bars);
@@ -1665,6 +1669,9 @@ public sealed record OverviewData(Overview Overview, IReadOnlyDictionary<WindowI
 /// <param name="Order">Every item, in the order picked in settings.</param>
 public sealed record TopBarStyle(IReadOnlySet<TopBarItem> Items, IReadOnlyList<TopBarItem> Order, TopBarSize Size, BarTheme Theme, bool Translucent, uint? AccentRgb)
 {
+    /// <summary>The calendar links to read for the next event; changing them doesn't draw the bars again.</summary>
+    public IReadOnlyList<string> CalendarLinks { get; init; } = [];
+
     public bool Shows(TopBarItem item) => Items.Contains(item);
 
     /// <summary>The items shown in one group (0 left, 2 right), in their order.</summary>

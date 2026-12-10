@@ -258,6 +258,39 @@ public sealed partial class SettingsWindow : Window
                 barControls.Add(empty);
                 Card(T("Show empty workspaces"), T("All nine numbers, the empty ones greyed out. Off: only workspaces with windows, and the one you're on."), empty, compact: true);
             }
+            if (item == TopBarItem.NextEvent)
+            {
+                var links = new TextBox
+                {
+                    Text = string.Join("\r", settings.CalendarLinks),
+                    AcceptsReturn = true,
+                    TextWrapping = TextWrapping.NoWrap,
+                    Width = 320,
+                    MinHeight = 60,
+                    MaxHeight = 140,
+                    PlaceholderText = T("One address per line"),
+                };
+                // Saved a moment after typing stops, rather than reading half an address.
+                var save = DispatcherQueue.CreateTimer();
+                save.Interval = TimeSpan.FromSeconds(1.5);
+                save.IsRepeating = false;
+                save.Tick += (_, _) =>
+                {
+                    var list = links.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+                    if (list.SequenceEqual(settings.CalendarLinks)) return;
+                    settings.CalendarLinks = list;
+                    Apply();
+                };
+                links.TextChanged += (_, _) =>
+                {
+                    save.Stop();
+                    save.Start();
+                };
+                barControls.Add(links);
+                Card(T("Calendar links"),
+                     T("Besides the calendars of accounts added to Windows. Paste a calendar's address in iCal format: in Google Calendar, its settings › Integrate calendar › Secret address; in Outlook on the web, Settings › Calendar › Shared calendars › Publish a calendar. Glide reads them from this PC every 10 minutes."),
+                     links, compact: true);
+            }
         }
         EnableBarControls(settings.TopBar);
     }

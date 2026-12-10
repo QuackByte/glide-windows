@@ -2,6 +2,16 @@
 
 Ce fichier est la traduction française de CHANGELOG.md, qui reste l’original. Il présente les nouveautés de chaque version de Glide pour Windows. Glide affiche les nouvelles entrées une seule fois après une mise à jour, et les notes de chaque version sur GitHub en sont issues.
 
+## 0.13.0 — 2026-12-10
+
+### Nouveautés
+
+- **Trois nouveaux éléments pour la barre supérieure.** Choisissez-les dans Paramètres › Barre supérieure.
+- **Micro et caméra utilisés :** une icône orange tant qu'une app les utilise ; au survol, elle indique laquelle. Cliquez pour ouvrir les paramètres de confidentialité de Windows.
+- **Bluetooth :** les appareils connectés, avec leur batterie s'ils l'indiquent, en orange quand l'un d'eux est presque vide. Survolez pour voir la batterie de chacun.
+- **Prochain évènement :** la réunion en cours ou à venir, avec le temps restant avant son début, depuis les calendriers des comptes ajoutés à Windows et les liens de calendrier que vous collez dans les paramètres (les adresses iCal de Google Agenda et d'Outlook). Cliquez pour rejoindre une réunion en ligne.
+- **La carte de l'horloge affiche le mois,** avec aujourd'hui en évidence, et les évènements d'aujourd'hui et de demain.
+
 ## 0.12.2 — 2026-12-03
 
 ### Modifications

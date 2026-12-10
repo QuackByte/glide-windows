@@ -48,6 +48,16 @@ internal sealed class TopBars(GlideHost host)
     private readonly SystemStats stats = new();
     private readonly NowPlaying media = new();
     private readonly ClaudeUsage claude = new();
+    private readonly DeviceUse deviceUse = new();
+    private readonly BluetoothDevices bluetooth = new();
+    private readonly Calendars calendars = new();
+    private DeviceUse.InUse? inUse;
+    private BluetoothDevices.State? bluetoothState;
+    private bool bluetoothReading, calendarReading;
+    /// <summary>The calendar links last read, to read again at once when they change.</summary>
+    private string calendarLinks = "";
+    /// <summary>The event the bar shows, for its card and its click.</summary>
+    private CalendarEvent? nextEvent;
     private IReadOnlyList<TopBar> current = [];
     private DispatcherQueueTimer? liveTimer;
     private int ticks;
@@ -206,7 +216,13 @@ internal sealed class TopBars(GlideHost host)
             var text = Label("", palette.Secondary);
             // The usual color, for going back to after a warning color.
             text.Tag = text.Foreground;
-            text.MaxWidth = item == TopBarItem.NowPlaying ? 280 : double.PositiveInfinity;
+            text.MaxWidth = item switch
+            {
+                TopBarItem.NowPlaying => 280,
+                TopBarItem.NextEvent => 300,
+                TopBarItem.Bluetooth => 200,
+                _ => double.PositiveInfinity,
+            };
             // Room for the widest value, with digits all one width, so figures changing don't push the others around.
             Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(text, FontNumeralAlignment.Tabular);
             text.MinWidth = WidestText(item).Select(t => Width(t, text)).DefaultIfEmpty(0).Max();
@@ -223,6 +239,8 @@ internal sealed class TopBars(GlideHost host)
                     Foreground = new SolidColorBrush(palette.Secondary),
                     VerticalAlignment = VerticalAlignment.Center,
                 };
+                // The usual color, for going back to after a warning color.
+                icon.Tag = icon.Foreground;
                 var withIcon = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
                 withIcon.Children.Add(icon);
                 withIcon.Children.Add(text);
@@ -542,6 +560,16 @@ internal sealed class TopBars(GlideHost host)
             }
             Set(TopBarItem.Clock, ClockText(now));
         }
+        if (Wanted(TopBarItem.MicCamera)) ShowDeviceUse();
+        if (Wanted(TopBarItem.Bluetooth) && (ticks % 3 == 0 || !live.ContainsKey(TopBarItem.Bluetooth))) RefreshBluetooth();
+        if (Wanted(TopBarItem.NextEvent) || Wanted(TopBarItem.Clock))
+        {
+            var links = current.FirstOrDefault()?.Style.CalendarLinks ?? [];
+            var key = string.Join(" ", links);
+            if (ticks % 30 == 0 || key != calendarLinks) RefreshCalendars(links);
+            calendarLinks = key;
+            ShowNextEvent();
+        }
         if (Wanted(TopBarItem.Volume)) RefreshVolume();
         if (Wanted(TopBarItem.NowPlaying)) _ = RefreshMediaAsync();
         if (Wanted(TopBarItem.ClaudeUsage) && (ticks % 30 == 0 || !live.ContainsKey(TopBarItem.ClaudeUsage))) RefreshClaude();
@@ -705,6 +733,12 @@ internal sealed class TopBars(GlideHost host)
         {
             case TopBarItem.ClaudeUsage when claudeUsage is { } usage:
                 return ClaudeCard(usage, palette);
+            case TopBarItem.Bluetooth when bluetoothState is { } state:
+                return BluetoothCard(state, palette);
+            case TopBarItem.NextEvent when nextEvent is { } next:
+                return EventCard(next, palette);
+            case TopBarItem.Clock:
+                return ClockCard(palette);
             case TopBarItem.Cpu:
                 // The first reading only starts the count; the next tick fills it in.
                 if (topCpu is null) topCpu = processes.TopCpu(3) is { Count: > 0 } first ? first : null;
@@ -763,11 +797,250 @@ internal sealed class TopBars(GlideHost host)
         return row;
     }
 
+    // Microphone and camera
+
+    /// <summary>An icon for each device in use, in amber, like Windows' own indicator; hidden while neither is.</summary>
+    private void ShowDeviceUse()
+    {
+        var use = deviceUse.Current();
+        inUse = use;
+        if (!use.Any)
+        {
+            Set(TopBarItem.MicCamera, null);
+            return;
+        }
+        var glyph = string.Join(" ", new[] { use.Camera.Count > 0 ? Glyphs.Camera : null, use.Microphone.Count > 0 ? Glyphs.Microphone : null }.OfType<string>());
+        var lines = new List<string>();
+        if (use.Microphone.Count > 0) lines.Add(T("Microphone in use by {0}", string.Join(", ", use.Microphone)));
+        if (use.Camera.Count > 0) lines.Add(T("Camera in use by {0}", string.Join(", ", use.Camera)));
+        Set(TopBarItem.MicCamera, "", string.Join("\n", lines), amber, glyph);
+    }
+
+    // Bluetooth
+
+    private void RefreshBluetooth()
+    {
+        if (bluetoothReading) return;
+        bluetoothReading = true;
+        var queue = DispatcherQueue.GetForCurrentThread();
+        Task.Run(async () =>
+        {
+            var state = await bluetooth.ReadAsync();
+            queue.TryEnqueue(() =>
+            {
+                bluetoothReading = false;
+                ShowBluetooth(state);
+            });
+        });
+    }
+
+    /// <summary>
+    /// Hidden with Bluetooth off (or none); the icon alone with nothing connected; one device's name
+    /// and battery, or how many are connected.
+    /// </summary>
+    private void ShowBluetooth(BluetoothDevices.State? state)
+    {
+        bluetoothState = state;
+        if (state is not { On: true })
+        {
+            Set(TopBarItem.Bluetooth, null);
+            return;
+        }
+        var text = state.Connected switch
+        {
+            [] => "",
+            [var only] => only.Battery is { } level ? $"{Shorten(only.Name, 22)} {T("{0}%", level)}" : Shorten(only.Name, 22),
+            var several => T("{0} devices", several.Count),
+        };
+        // A device running low turns the item amber.
+        var low = state.Connected.Any(d => d.Battery is <= 20);
+        Set(TopBarItem.Bluetooth, text, color: low ? amber : null, glyph: Glyphs.Bluetooth);
+    }
+
+    private StackPanel BluetoothCard(BluetoothDevices.State state, Palette palette)
+    {
+        var card = Card();
+        card.Children.Add(CardHeader(Glyphs.Bluetooth, TopBarItem.Bluetooth.Title(), palette));
+        if (state.Connected.Count == 0) card.Children.Add(CardLine(T("No devices connected."), palette.Secondary, top: 6));
+        foreach (var device in state.Connected)
+        {
+            var battery = device.Battery is { } level ? T("{0}%", level) : T("Connected");
+            var color = device.Battery switch { <= 10 => red, <= 20 => amber, _ => palette.Secondary };
+            card.Children.Add(Row(CardLine(device.Name, palette.Text), CardLine(battery, color), top: 6));
+            if (device.Battery is { } percent)
+            {
+                var bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = percent, Height = 4, MinHeight = 4 };
+                if (percent <= 20) bar.Foreground = new SolidColorBrush(color);
+                card.Children.Add(bar);
+            }
+        }
+        card.Children.Add(CardLine(T("Click to open Bluetooth settings."), palette.Secondary, top: 10));
+        return card;
+    }
+
+    // Calendar
+
+    private void RefreshCalendars(IReadOnlyList<string> links)
+    {
+        if (calendarReading) return;
+        calendarReading = true;
+        var queue = DispatcherQueue.GetForCurrentThread();
+        Task.Run(async () =>
+        {
+            try
+            {
+                await calendars.RefreshAsync(links);
+            }
+            catch (Exception e)
+            {
+                Log.Error("Couldn't read the calendars", e);
+            }
+            queue.TryEnqueue(() =>
+            {
+                calendarReading = false;
+                ShowNextEvent();
+            });
+        });
+    }
+
+    /// <summary>"Standup · in 12 min", amber from 5 minutes before; hidden with nothing coming up in the next 12 hours.</summary>
+    private void ShowNextEvent()
+    {
+        var now = DateTimeOffset.Now;
+        nextEvent = Agenda.Next(calendars.Latest.Events, now, TimeSpan.FromHours(12));
+        if (nextEvent is not { } next)
+        {
+            Set(TopBarItem.NextEvent, null);
+            return;
+        }
+        var soon = !next.IsOn(now) && next.Start - now <= TimeSpan.FromMinutes(5);
+        Set(TopBarItem.NextEvent, $"{Shorten(next.Title, 32)} · {Agenda.When(next, now)}", color: soon ? amber : null, glyph: Glyphs.Calendar);
+    }
+
+    /// <summary>The event the bar shows, then the rest of today.</summary>
+    private StackPanel EventCard(CalendarEvent next, Palette palette)
+    {
+        var now = DateTimeOffset.Now;
+        var card = Card();
+        card.Children.Add(CardHeader(Glyphs.Calendar, next.Title, palette));
+        card.Children.Add(CardLine($"{Agenda.Times(next)} · {Agenda.When(next, now)}", palette.Secondary, top: 2));
+        if (next.Location is { Length: > 0 } location && location != next.Link) card.Children.Add(CardLine(location, palette.Secondary));
+        var later = calendars.Latest.Events.Where(e => e != next && !e.AllDay && e.Start > now && e.Start.LocalDateTime.Date == DateTime.Today).Take(5).ToList();
+        if (later.Count > 0)
+        {
+            card.Children.Add(CardLine(T("Later today"), palette.Text, strong: true, top: 10));
+            foreach (var e in later) card.Children.Add(Row(CardLine(e.Title, palette.Text), CardLine(e.Start.ToLocalTime().ToString("t", Culture), palette.Secondary)));
+        }
+        card.Children.Add(CardLine(next.Link is not null ? T("Click to join the meeting.") : T("Click to open the calendar."), palette.Secondary, top: 10));
+        return card;
+    }
+
+    /// <summary>The date, this month with today marked, and today's and tomorrow's events.</summary>
+    private StackPanel ClockCard(Palette palette)
+    {
+        var today = DateTime.Today;
+        var card = Card();
+        var date = today.ToString("D", Culture);
+        card.Children.Add(CardLine(char.ToUpper(date[0], Culture) + date[1..], palette.Text, strong: true));
+        card.Children.Add(MonthGrid(today, palette));
+
+        var snapshot = calendars.Latest;
+        if (snapshot.WindowsCalendars is > 0 || snapshot.Events.Count > 0 || calendarLinks.Length > 0)
+        {
+            var now = DateTimeOffset.Now;
+            foreach (var (day, title) in new[] { (today, T("Today")), (today.AddDays(1), T("Tomorrow")) })
+            {
+                var events = snapshot.Events.Where(e => e.Start.LocalDateTime.Date <= day && e.End.LocalDateTime > day && (day != today || e.AllDay || e.End > now)).Take(6).ToList();
+                card.Children.Add(CardLine(title, palette.Text, strong: true, top: 10));
+                if (events.Count == 0) card.Children.Add(CardLine(T("Nothing on the calendar."), palette.Secondary));
+                foreach (var e in events)
+                    card.Children.Add(Row(CardLine(e.Title, palette.Text), CardLine(e.AllDay ? T("All day") : e.Start.ToLocalTime().ToString("t", Culture), palette.Secondary)));
+            }
+            if (snapshot.BrokenLinks.Count > 0)
+                card.Children.Add(CardLine(snapshot.BrokenLinks.Count == 1 ? T("A calendar link couldn't be read.") : T("{0} calendar links couldn't be read.", snapshot.BrokenLinks.Count), amber, top: 8));
+        }
+        card.Children.Add(CardLine(T("Click to open the calendar."), palette.Secondary, top: 10));
+        return card;
+    }
+
+    /// <summary>A month as Windows' calendar shows it: weeks from the language's first day, today in the highlight color.</summary>
+    private Grid MonthGrid(DateTime today, Palette palette)
+    {
+        var accent = current.FirstOrDefault() is { } bar ? Accent(bar.Style) : Color.FromArgb(255, 0, 0x78, 0xD4);
+        var onAccent = Luminance(accent) > 0.6 ? Color.FromArgb(255, 0, 0, 0) : Colors.White;
+        var grid = new Grid { Margin = new Thickness(0, 8, 0, 0), RowSpacing = 2, ColumnSpacing = 2, HorizontalAlignment = HorizontalAlignment.Left };
+        for (var i = 0; i < 7; i++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(32) });
+        var format = Culture.DateTimeFormat;
+        var first = (int)format.FirstDayOfWeek;
+        var start = new DateTime(today.Year, today.Month, 1);
+        var offset = ((int)start.DayOfWeek - first + 7) % 7;
+        var weeks = (offset + DateTime.DaysInMonth(today.Year, today.Month) + 6) / 7;
+        for (var r = 0; r <= weeks; r++) grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(r == 0 ? 20 : 26) });
+
+        void Place(FrameworkElement element, int row, int column)
+        {
+            Grid.SetRow(element, row);
+            Grid.SetColumn(element, column);
+            grid.Children.Add(element);
+        }
+        for (var c = 0; c < 7; c++)
+        {
+            var name = format.ShortestDayNames[(first + c) % 7];
+            Place(new TextBlock { Text = name, FontSize = 11, Foreground = new SolidColorBrush(palette.Secondary), HorizontalAlignment = HorizontalAlignment.Center }, 0, c);
+        }
+        for (var day = 1; day <= DateTime.DaysInMonth(today.Year, today.Month); day++)
+        {
+            var index = offset + day - 1;
+            var isToday = day == today.Day;
+            var cell = new Border
+            {
+                Width = 26,
+                Height = 26,
+                CornerRadius = new CornerRadius(13),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                Background = new SolidColorBrush(isToday ? accent : Colors.Transparent),
+                Child = new TextBlock
+                {
+                    Text = day.ToString(Culture),
+                    FontSize = 12,
+                    FontWeight = isToday ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
+                    Foreground = new SolidColorBrush(isToday ? onAccent : day < today.Day ? palette.Secondary : palette.Text),
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+            Place(cell, index / 7 + 1, index % 7);
+        }
+        return grid;
+    }
+
+    /// <summary>A card's first line: its icon and title.</summary>
+    private static StackPanel CardHeader(string glyph, string title, Palette palette)
+    {
+        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        header.Children.Add(new FontIcon { FontFamily = new FontFamily("Segoe Fluent Icons,Segoe MDL2 Assets"), Glyph = glyph, FontSize = 16, Foreground = new SolidColorBrush(palette.Text) });
+        var text = CardLine(title, palette.Text, strong: true);
+        text.TextWrapping = TextWrapping.NoWrap;
+        text.TextTrimming = TextTrimming.CharacterEllipsis;
+        text.MaxWidth = 300;
+        header.Children.Add(text);
+        return header;
+    }
+
+    /// <summary>A name cut to a length with "…", so what follows it in the bar still shows.</summary>
+    private static string Shorten(string text, int length) => text.Length <= length ? text : text[..(length - 1)].TrimEnd() + "…";
+
     /// <summary>Where a click on a figure goes.</summary>
-    private static void Open(TopBarItem item)
+    private void Open(TopBarItem item)
     {
         switch (item)
         {
+            case TopBarItem.Bluetooth: GlideHost.OpenLink("ms-settings:bluetooth"); break;
+            case TopBarItem.MicCamera:
+                GlideHost.OpenLink(inUse is { Microphone.Count: 0, Camera.Count: > 0 } ? "ms-settings:privacy-webcam" : "ms-settings:privacy-microphone");
+                break;
+            case TopBarItem.NextEvent when nextEvent?.Link is { } link: GlideHost.OpenLink(link); break;
+            case TopBarItem.NextEvent: GlideHost.OpenCalendar(); break;
             case TopBarItem.Cpu or TopBarItem.Memory or TopBarItem.Gpu: GlideHost.OpenLink("taskmgr.exe"); break;
             case TopBarItem.Disk: GlideHost.OpenLink("ms-settings:storagesense"); break;
             case TopBarItem.Network: GlideHost.OpenLink("ms-settings:network-status"); break;
@@ -904,6 +1177,7 @@ internal sealed class TopBars(GlideHost host)
         {
             icon.Glyph = glyph ?? "";
             icon.Visibility = glyph is null ? Visibility.Collapsed : Visibility.Visible;
+            icon.Foreground = color is { } tint ? new SolidColorBrush(tint) : icon.Tag as Brush ?? icon.Foreground;
         }
         // Empty text shows the item with just its icon (muted volume) or its own parts (Claude's bars); null hides it.
         target.Visibility = text is null || text.Length == 0 && glyph is null && item != TopBarItem.ClaudeUsage ? Visibility.Collapsed : Visibility.Visible;
@@ -918,6 +1192,7 @@ internal sealed class TopBars(GlideHost host)
         public const string Cpu = "\uE950", Memory = "\uEEA0", Gpu = "\uF211", Disk = "\uEDA2";
         public const string WiFi = "\uE701", Ethernet = "\uE839", Network = "\uE774", Offline = "\uF384";
         public const string Muted = "\uE74F", Music = "\uE8D6", Paused = "\uE769";
+        public const string Microphone = "\uE720", Camera = "\uE714", Bluetooth = "\uE702", Calendar = "\uE787";
 
         /// <summary>The speaker with as many waves as the volume.</summary>
         public static string Volume(int percent) => percent switch { < 34 => "\uE993", < 67 => "\uE994", _ => "\uE995" };

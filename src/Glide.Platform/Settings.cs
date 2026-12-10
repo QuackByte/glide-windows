@@ -50,7 +50,7 @@ public sealed class Settings
     public bool ShowWorkspaceDisplay { get; set; } = true;
     /// <summary>A bar on each monitor with its workspaces and whatever else <see cref="TopBarItems"/> lists; columns tile beside it.</summary>
     public bool TopBar { get; set; } = false;
-    /// <summary>What the bar shows, by name: Workspaces, Minimap, WindowIcons, Layout, FocusedApp, NowPlaying, ClaudeUsage, Cpu, Memory, Gpu, Disk, Network, Volume, Battery, Clock.</summary>
+    /// <summary>What the bar shows, by name: Workspaces, Minimap, WindowIcons, Layout, FocusedApp, NowPlaying, ClaudeUsage, Cpu, Memory, Gpu, Disk, Network, Bluetooth, Volume, Battery, MicCamera, NextEvent, Clock.</summary>
     public List<string> TopBarItems { get; set; } = Core.TopBarItems.Names(Core.TopBarItems.Defaults);
     /// <summary>"Top" or "Bottom" of each monitor's work area.</summary>
     public TopBarPosition TopBarPosition { get; set; } = TopBarPosition.Top;
@@ -64,6 +64,8 @@ public sealed class Settings
     public List<string> TopBarOrder { get; set; } = [];
     public TopBarSize TopBarSize { get; set; } = TopBarSize.Medium;
     public TopBarMonitors TopBarMonitors { get; set; } = TopBarMonitors.All;
+    /// <summary>Calendar addresses (.ics, webcal://) for the bar's next event and the clock's card, besides Windows' own calendars.</summary>
+    public List<string> CalendarLinks { get; set; } = [];
     [JsonIgnore]
     public IReadOnlyList<TopBarItem> TopBarOrdered => Core.TopBarItems.Ordered(TopBarOrder);
     /// <summary><see cref="TopBarItems"/> as items; unknown names are left out.</summary>

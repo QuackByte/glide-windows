@@ -2,6 +2,16 @@
 
 Novidades de cada versão do Glide para Windows. O Glide mostra as novas entradas uma vez após se atualizar, e as notas de cada versão no GitHub vêm daqui, então escreva para quem usa o Glide. Adicione uma entrada para cada mudança que vale a pena conhecer na próxima versão antes de criar a tag. Esta é uma tradução de CHANGELOG.md, que é o original.
 
+## 0.13.0 — 2026-12-10
+
+### Novidades
+
+- **Mais três itens para a barra superior.** Escolha-os em Configurações › Barra superior.
+- **Microfone e câmera em uso:** um ícone âmbar enquanto algum app os usa; ao passar o mouse, mostra qual. Clique para abrir as configurações de privacidade do Windows.
+- **Bluetooth:** os dispositivos conectados, com a bateria quando eles informam, em âmbar quando algum está com pouca carga. Passe o mouse para ver a bateria de cada um.
+- **Próximo evento:** a reunião em andamento ou a próxima, com quanto falta para começar, dos calendários das contas adicionadas ao Windows e dos links de calendário que você colar nas configurações (os endereços iCal do Google Agenda e do Outlook). Clique para entrar em uma reunião online.
+- **O cartão do relógio mostra o mês,** com o dia de hoje marcado, e os eventos de hoje e de amanhã.
+
 ## 0.12.2 — 2026-12-03
 
 ### Mudanças

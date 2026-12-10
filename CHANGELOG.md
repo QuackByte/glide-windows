@@ -2,6 +2,16 @@
 
 What's new in each version of Glide for Windows. Glide shows the new entries once after it updates, and each release's notes on GitHub come from here, so write for people using Glide. Add an entry for every change worth knowing about under the next version before tagging it, and translate it in each file of `changelog/` (`CHANGELOG.es.md`, `CHANGELOG.fr.md` and so on, same versions, sections and links): Glide shows the notes in its own language, and a test checks they match this file. The GitHub notes stay English.
 
+## 0.13.0 — 2026-12-10
+
+### New
+
+- **Three more things the top bar can show.** Pick them in Settings › Top bar.
+- **Microphone and camera in use:** an amber icon while any app is using them, and hovering says which app. Click for Windows' privacy settings.
+- **Bluetooth:** the devices connected, with their battery when they report it, turning amber when one runs low. Hover for each device's battery.
+- **Next event:** the meeting going on or coming up, with how long until it starts, from the calendars of accounts added to Windows and any calendar links you paste in Settings (Google Calendar's and Outlook's iCal addresses). Click to join an online meeting.
+- **The clock's hover card shows the month,** with today marked, and today's and tomorrow's events.
+
 ## 0.12.2 — 2026-12-03
 
 ### Changes

@@ -64,6 +64,29 @@ public class TopBarTests
         Assert.Equal(TopBarItems.Defaults.ToHashSet(), TopBarItems.Parse(TopBarItems.Names(TopBarItems.Defaults)));
     }
 
+    [Theory]
+    [InlineData("Microsoft.WindowsCamera_8wekyb3d8bbwe", "WindowsCamera")]
+    [InlineData("MSTeams_8wekyb3d8bbwe", "MSTeams")]
+    public void PackagesHaveANameWhenWindowsGivesNone(string family, string name) => Assert.Equal(name, AppNames.FromPackageFamily(family));
+
+    [Theory]
+    [InlineData(@"C:\Program Files\Zoom\bin\Zoom.exe", "Zoom")]
+    [InlineData(@"C:\Tools\obs64.EXE", "obs64")]
+    public void DesktopAppsHaveANameFromTheirPath(string path, string name) => Assert.Equal(name, AppNames.FromPath(path));
+
+    [Fact]
+    public void TheNewItemsSitOnTheRightAndChangeByThemselves()
+    {
+        foreach (var item in new[] { TopBarItem.Bluetooth, TopBarItem.MicCamera, TopBarItem.NextEvent })
+        {
+            Assert.Equal(2, item.Group());
+            Assert.True(item.IsLive());
+        }
+        // A bar saved with an order from before them puts each in its usual place.
+        var right = TopBarItems.Ordered(["Clock", "Network", "Volume"]).Where(i => i.Group() == 2).ToList();
+        Assert.Equal(right.IndexOf(TopBarItem.Network) + 1, right.IndexOf(TopBarItem.Bluetooth));
+    }
+
     [Fact]
     public void LiveItemsAreTheOnesThatChangeByThemselves()
     {
