@@ -2,6 +2,12 @@
 
 Ce fichier est la traduction française de CHANGELOG.md, qui reste l’original. Il présente les nouveautés de chaque version de Glide pour Windows. Glide affiche les nouvelles entrées une seule fois après une mise à jour, et les notes de chaque version sur GitHub en sont issues.
 
+## 0.15.0 — 2026-12-21
+
+### Nouveautés
+
+- **La barre peut aller dans la barre des tâches.** Réglez Paramètres › Barre supérieure › Position sur Dans la barre des tâches : vos bureaux et vos chiffres utilisent l’espace libre de la barre des tâches, à gauche des icônes si elles sont centrées, ou entre elles et la zone de notification si elles sont à gauche. Les fenêtres gagnent la place de la barre, la barre des tâches reste telle quelle et, s’il manque de la place, le moins important s’efface.
+
 ## 0.14.0 — 2026-12-10
 
 ### Nouveautés

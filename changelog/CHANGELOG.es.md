@@ -2,6 +2,12 @@
 
 Novedades de cada versión de Glide para Windows. Glide muestra las entradas nuevas una sola vez tras actualizarse, y las notas de cada versión en GitHub salen de aquí. Esta es una traducción de CHANGELOG.md, que es el original.
 
+## 0.15.0 — 2026-12-21
+
+### Novedades
+
+- **La barra puede ir en la barra de tareas.** Pon Configuración › Barra superior › Posición en En la barra de tareas, y tus escritorios y cifras usan el espacio libre de la barra de tareas: a la izquierda de los iconos si están centrados, o entre ellos y la bandeja si están a la izquierda. Las ventanas ganan el sitio que ocupaba la barra, la barra de tareas sigue como está y, si falta espacio, lo menos importante se aparta.
+
 ## 0.14.0 — 2026-12-10
 
 ### Novedades

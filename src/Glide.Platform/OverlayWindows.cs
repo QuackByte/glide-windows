@@ -19,10 +19,33 @@ public static unsafe class OverlayWindows
         var style = (WINDOW_EX_STYLE)(uint)PInvoke.GetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE) | WINDOW_EX_STYLE.WS_EX_TOOLWINDOW;
         if (!activates) style |= WINDOW_EX_STYLE.WS_EX_NOACTIVATE;
         PInvoke.SetWindowLong(hwnd, WINDOW_LONG_PTR_INDEX.GWL_EXSTYLE, (int)(uint)style);
-        // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_ROUND = 2.
-        var round = 2;
-        PInvoke.DwmSetWindowAttribute(hwnd, (DWMWINDOWATTRIBUTE)33, &round, sizeof(int));
+        SetRounded(window, true);
     }
+
+    /// <summary>Windows 11's rounded corners, or square ones.</summary>
+    public static void SetRounded(nint window, bool rounded)
+    {
+        // DWMWA_WINDOW_CORNER_PREFERENCE = 33, DWMWCP_DONOTROUND = 1, DWMWCP_ROUND = 2.
+        var corners = rounded ? 2 : 1;
+        PInvoke.DwmSetWindowAttribute(new HWND((void*)window), (DWMWINDOWATTRIBUTE)33, &corners, sizeof(int));
+    }
+
+    /// <summary>
+    /// Keeps a window right above another app's topmost one (the taskbar), whatever that one does in
+    /// the z-order; 0 lets go. Windows destroys it with its owner: see <see cref="Exists"/>.
+    /// </summary>
+    public static void SetOwner(nint window, nint owner)
+    {
+        SetWindowLongPtr(window, -8 /* GWLP_HWNDPARENT */, owner);
+        // HWND_TOPMOST = -1, HWND_NOTOPMOST = -2.
+        PInvoke.SetWindowPos(new HWND((void*)window), new HWND((void*)(owner != 0 ? -1 : -2)), 0, 0, 0, 0,
+            SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll", EntryPoint = "SetWindowLongPtrW")]
+    private static extern nint SetWindowLongPtr(nint window, int index, nint value);
+
+    public static bool Exists(nint window) => Native.Exists(new HWND((void*)window));
 
     /// <summary>
     /// Takes off the frame a borderless WinUI window still has (a dialog frame), which Windows draws

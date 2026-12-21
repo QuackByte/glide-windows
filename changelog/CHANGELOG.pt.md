@@ -2,6 +2,12 @@
 
 Novidades de cada versão do Glide para Windows. O Glide mostra as novas entradas uma vez após se atualizar, e as notas de cada versão no GitHub vêm daqui, então escreva para quem usa o Glide. Adicione uma entrada para cada mudança que vale a pena conhecer na próxima versão antes de criar a tag. Esta é uma tradução de CHANGELOG.md, que é o original.
 
+## 0.15.0 — 2026-12-21
+
+### Novidades
+
+- **A barra pode ficar na barra de tarefas.** Mude Configurações › Barra superior › Posição para Na barra de tarefas, e seus espaços de trabalho e números usam o espaço livre da barra de tarefas: à esquerda dos ícones quando estão centralizados, ou entre eles e a bandeja quando estão à esquerda. As janelas ganham o lugar que a barra ocupava, a barra de tarefas continua como está e, se faltar espaço, o menos importante sai do caminho.
+
 ## 0.14.0 — 2026-12-10
 
 ### Novidades

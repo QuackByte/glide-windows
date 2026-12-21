@@ -126,3 +126,11 @@ GetObject
 BITMAP
 SetLayeredWindowAttributes
 GetStockObject
+IUIAutomation
+CUIAutomation
+IUIAutomationCacheRequest
+IUIAutomationElementArray
+UIA_PROPERTY_ID
+UIA_CONTROLTYPE_ID
+PeekMessage
+GetDpiForWindow

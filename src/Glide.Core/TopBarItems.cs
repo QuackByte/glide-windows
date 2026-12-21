@@ -28,8 +28,8 @@ public enum TopBarItem
     Clock,
 }
 
-/// <summary>Where the bar goes on each monitor.</summary>
-public enum TopBarPosition { Top, Bottom }
+/// <summary>Where the bar goes on each monitor: along an edge, or in the taskbar's free space.</summary>
+public enum TopBarPosition { Top, Bottom, Taskbar }
 
 /// <summary>The bar's colors: Windows' light or dark mode, or one of them always.</summary>
 public enum BarTheme { System, Light, Dark }
@@ -47,6 +47,15 @@ public static class TopBarItems
     /// <summary>What a new bar shows.</summary>
     public static IReadOnlyList<TopBarItem> Defaults { get; } =
         [TopBarItem.Workspaces, TopBarItem.Minimap, TopBarItem.Layout, TopBarItem.FocusedApp, TopBarItem.Cpu, TopBarItem.Memory];
+
+    /// <summary>In the taskbar, what gives way when there isn't room for everything, in this order. Workspaces always stay.</summary>
+    public static IReadOnlyList<TopBarItem> FirstToGo { get; } =
+    [
+        // What other places show too, or takes the most room.
+        TopBarItem.NowPlaying, TopBarItem.FocusedApp, TopBarItem.WindowIcons, TopBarItem.Clock, TopBarItem.Disk, TopBarItem.Gpu, TopBarItem.Network,
+        TopBarItem.Volume, TopBarItem.Battery, TopBarItem.Bluetooth, TopBarItem.Memory, TopBarItem.Cpu, TopBarItem.NextEvent, TopBarItem.ClaudeUsage,
+        TopBarItem.Layout, TopBarItem.Minimap, TopBarItem.MicCamera,
+    ];
 
     /// <summary>Items by name, as settings.json stores them; unknown names are skipped, so older and newer Glides share a file.</summary>
     public static IReadOnlySet<TopBarItem> Parse(IEnumerable<string>? names)

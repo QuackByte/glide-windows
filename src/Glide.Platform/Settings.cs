@@ -52,7 +52,7 @@ public sealed class Settings
     public bool TopBar { get; set; } = false;
     /// <summary>What the bar shows, by name: Workspaces, Minimap, WindowIcons, Layout, FocusedApp, NowPlaying, ClaudeUsage, Cpu, Memory, Gpu, Disk, Network, Bluetooth, Volume, Battery, MicCamera, NextEvent, Clock.</summary>
     public List<string> TopBarItems { get; set; } = Core.TopBarItems.Names(Core.TopBarItems.Defaults);
-    /// <summary>"Top" or "Bottom" of each monitor's work area.</summary>
+    /// <summary>"Top" or "Bottom" of each monitor's work area, or "Taskbar": in the free space of each monitor's taskbar.</summary>
     public TopBarPosition TopBarPosition { get; set; } = TopBarPosition.Top;
     /// <summary>"System" follows Windows' light or dark mode; "Light" or "Dark" choose.</summary>
     public BarTheme TopBarTheme { get; set; } = BarTheme.System;
