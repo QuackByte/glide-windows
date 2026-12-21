@@ -26,6 +26,7 @@ public sealed class GlideHost : IDisposable
     private readonly FileSystemWatcher? settingsWatcher;
     private readonly Process? watchdog;
     private readonly Touchpad touchpad;
+    private readonly TaskbarWatcher taskbars = new();
     private readonly Updater updater = new();
     private Updater.Update? availableUpdate;
     // Timer ids share the message window with the window manager's (1–7).
@@ -90,6 +91,11 @@ public sealed class GlideHost : IDisposable
         manager.TabBarsChanged += bars => TabBarsChanged?.Invoke(bars);
         manager.WorkspaceAnnounced += announcement => WorkspaceAnnounced?.Invoke(announcement);
         manager.WorkspacesInUseChanged += UpdateTray;
+        manager.BarsInTaskbar += taskbars.Watch;
+        taskbars.Changed += places => this.post(() =>
+        {
+            if (!disposed) manager.SetTaskbarPlaces(places);
+        });
         manager.TopBarsChanged += bars => TopBarsChanged?.Invoke(bars);
         manager.StateChanged += () =>
         {
@@ -591,6 +597,7 @@ public sealed class GlideHost : IDisposable
         StopWatchdog();
         try
         {
+            taskbars.Dispose();
             manager.Dispose();
         }
         finally

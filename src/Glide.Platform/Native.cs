@@ -389,6 +389,9 @@ internal static unsafe class Native
     /// <summary>The monitor a window is on (most of it), by device name.</summary>
     public static string? MonitorOf(HWND hwnd) => Describe(PInvoke.MonitorFromWindow(hwnd, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST))?.Device;
 
+    /// <summary>The whole screen of the monitor a window is on (most of it).</summary>
+    public static Rect? BoundsOfMonitor(HWND hwnd) => Describe(PInvoke.MonitorFromWindow(hwnd, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST))?.Bounds;
+
     /// <summary>The monitor under the pointer, by device name.</summary>
     public static string? MonitorAtCursor() =>
         PInvoke.GetCursorPos(out var point) ? Describe(PInvoke.MonitorFromPoint(point, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONEAREST))?.Device : null;

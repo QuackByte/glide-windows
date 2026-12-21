@@ -374,5 +374,7 @@ public static partial class Strings
         ["An icon of what each device is (headphones, a mouse, a keyboard…), or its name. Both with the battery, when the device reports it."] = "Ein Symbol dafür, was jedes Gerät ist (Kopfhörer, Maus, Tastatur…), oder sein Name. Beides mit dem Akkustand, wenn das Gerät ihn meldet.",
         ["Calendar links"] = "Kalenderlinks",
         ["Besides the calendars of accounts added to Windows. Paste a calendar's address in iCal format: in Google Calendar, its settings › Integrate calendar › Secret address; in Outlook on the web, Settings › Calendar › Shared calendars › Publish a calendar. Glide reads them from this PC every 10 minutes."] = "Zusätzlich zu den Kalendern der Konten, die Windows hinzugefügt wurden. Füge die Adresse eines Kalenders im iCal-Format ein: in Google Kalender in seinen Einstellungen › Kalender integrieren › Privatadresse; in Outlook im Web unter Einstellungen › Kalender › Freigegebene Kalender › Kalender veröffentlichen. Glide liest sie alle 10 Minuten von diesem PC aus.",
+        ["In the taskbar"] = "In der Taskleiste",
+        ["In the taskbar, it uses the free space: left of the icons when they're centered, or between them and the tray. Windows then get the whole screen, and what doesn't fit steps aside."] = "In der Taskleiste nutzt sie den freien Platz: links von den Symbolen, wenn sie zentriert sind, sonst zwischen ihnen und dem Infobereich. Die Fenster bekommen dann den ganzen Bildschirm, und was nicht passt, wird ausgeblendet.",
     };
 }

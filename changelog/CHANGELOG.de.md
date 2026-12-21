@@ -2,6 +2,12 @@
 
 Neuigkeiten in jeder Version von Glide für Windows. Glide zeigt die neuen Einträge einmal nach einem Update an, und die Hinweise zu jedem Release auf GitHub stammen von hier. Dies ist eine Übersetzung von CHANGELOG.md, das Original ist die englische Datei.
 
+## 0.15.0 — 2026-12-21
+
+### Neu
+
+- **Die Leiste kann in die Taskleiste.** Stelle Einstellungen › Obere Leiste › Position auf In der Taskleiste, und deine Arbeitsbereiche und Werte nutzen den freien Platz der Taskleiste: links von den Symbolen, wenn sie zentriert sind, oder zwischen ihnen und dem Infobereich, wenn sie links stehen. Die Fenster bekommen den Platz der Leiste, die Taskleiste bleibt, wie sie ist, und wenn es eng wird, weicht das Unwichtigste.
+
 ## 0.14.0 — 2026-12-10
 
 ### Neu

@@ -172,9 +172,11 @@ public sealed partial class SettingsWindow : Window
         Header(T("Top bar"));
 
         var barControls = new List<Control>();
+        // In the taskbar, the bar is on the taskbar's own background.
+        var taskbarDecides = new List<Control>();
         void EnableBarControls(bool on)
         {
-            foreach (var control in barControls) control.IsEnabled = on;
+            foreach (var control in barControls) control.IsEnabled = on && !(settings.TopBarPosition == TopBarPosition.Taskbar && taskbarDecides.Contains(control));
         }
         Card(T("Show the bar"),
              T("A bar on each monitor with its workspaces and whatever else you pick below. Windows tile beside it, never under it. {0} shows or hides it.",
@@ -186,14 +188,15 @@ public sealed partial class SettingsWindow : Window
                  Apply();
              }));
         Section(T("Appearance"));
-        var position = Choice([T("Top"), T("Bottom")], (int)settings.TopBarPosition, 220);
+        var position = Choice([T("Top"), T("Bottom"), T("In the taskbar")], (int)settings.TopBarPosition, 220);
         position.SelectionChanged += (_, _) =>
         {
             settings.TopBarPosition = (TopBarPosition)Math.Max(position.SelectedIndex, 0);
+            EnableBarControls(settings.TopBar);
             Apply();
         };
         barControls.Add(position);
-        Card(T("Position"), null, position, compact: true);
+        Card(T("Position"), T("In the taskbar, it uses the free space: left of the icons when they're centered, or between them and the tray. Windows then get the whole screen, and what doesn't fit steps aside."), position, compact: true);
         var monitors = Choice([T("All monitors"), T("Main monitor only"), T("All but the main monitor")], (int)settings.TopBarMonitors, 220);
         monitors.SelectionChanged += (_, _) =>
         {
@@ -217,9 +220,11 @@ public sealed partial class SettingsWindow : Window
             Apply();
         };
         barControls.Add(theme);
+        taskbarDecides.Add(theme);
         Card(T("Colors"), T("Highlights use the focus ring's color."), theme, compact: true);
         var translucent = Toggle(settings.TopBarTranslucent, on => { settings.TopBarTranslucent = on; Apply(); });
         barControls.Add(translucent);
+        taskbarDecides.Add(translucent);
         Card(T("Translucent"), T("The desktop shows through the bar, blurred."), translucent, compact: true);
         Section(T("Show in the bar"));
         Add(Text(T("In the bar's order. Drag an item, or use its arrows, to move it along its side of the bar; in the bar itself, Ctrl + drag it."), secondary: true));

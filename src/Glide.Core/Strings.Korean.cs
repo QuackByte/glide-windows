@@ -374,5 +374,7 @@ public static partial class Strings
         ["An icon of what each device is (headphones, a mouse, a keyboard…), or its name. Both with the battery, when the device reports it."] = "각 기기의 종류를 나타내는 아이콘(헤드폰, 마우스, 키보드…) 또는 이름. 둘 다 기기가 알려 주면 배터리를 함께 표시합니다.",
         ["Calendar links"] = "캘린더 링크",
         ["Besides the calendars of accounts added to Windows. Paste a calendar's address in iCal format: in Google Calendar, its settings › Integrate calendar › Secret address; in Outlook on the web, Settings › Calendar › Shared calendars › Publish a calendar. Glide reads them from this PC every 10 minutes."] = "Windows에 추가한 계정의 캘린더에 더해 사용합니다. iCal 형식의 캘린더 주소를 붙여 넣으세요. Google 캘린더에서는 해당 캘린더 설정 › 캘린더 통합 › 비공개 주소, 웹용 Outlook에서는 설정 › 일정 › 공유 일정 › 일정 게시에서 찾을 수 있습니다. Glide는 10분마다 이 PC에서 읽어 옵니다.",
+        ["In the taskbar"] = "작업 표시줄 안",
+        ["In the taskbar, it uses the free space: left of the icons when they're centered, or between them and the tray. Windows then get the whole screen, and what doesn't fit steps aside."] = "작업 표시줄 안에서는 빈 공간을 사용합니다. 아이콘이 가운데에 있으면 그 왼쪽, 아니면 아이콘과 트레이 사이입니다. 창은 화면 전체를 쓰고, 들어가지 않는 항목은 숨겨집니다.",
     };
 }

@@ -18,7 +18,7 @@ namespace Glide;
 /// <summary>
 /// The bar on each monitor, with what Settings › Top bar picks: workspaces, a map of the columns,
 /// window icons, the layout, the app in front, and live figures (media, Claude Code, CPU…).
-/// Columns tile beside it. It never takes focus.
+/// Columns tile beside it, unless it's in the taskbar's free space. It never takes focus.
 /// </summary>
 internal sealed class TopBars(GlideHost host)
 {
@@ -28,7 +28,10 @@ internal sealed class TopBars(GlideHost host)
         public nint Handle { get; } = handle;
         public TopBar? Bar { get; set; }
         /// <summary>The backdrop in use: translucent, and dark or light.</summary>
-        public (bool Translucent, bool Dark)? Backdrop { get; set; }
+        public (bool Translucent, bool Dark, bool Clear)? Backdrop { get; set; }
+        /// <summary>The taskbar it's in, or 0.</summary>
+        public nint Taskbar { get; set; }
+        public bool Fitting { get; set; }
         /// <summary>The live items' text, updated in place every couple of seconds.</summary>
         public Dictionary<TopBarItem, (TextBlock Text, FontIcon? Icon, FrameworkElement Root)> Live { get; } = [];
         /// <summary>The Claude item's two limit bars (5-hour, weekly), when it's shown.</summary>
@@ -87,6 +90,12 @@ internal sealed class TopBars(GlideHost host)
     public void Show(IReadOnlyList<TopBar> bars)
     {
         current = bars;
+        // Explorer restarting takes the windows in its taskbar along: those are made again.
+        foreach (var gone in windows.Where(w => !OverlayWindows.Exists(w.Handle)).ToList())
+        {
+            Log.Info("The bar's window went away with the taskbar; making another");
+            windows.Remove(gone);
+        }
         if (bluetoothLabel is { } label && label != BluetoothLabelSetting) ShowBluetooth(bluetoothState);
         while (windows.Count < bars.Count)
         {
@@ -106,6 +115,17 @@ internal sealed class TopBars(GlideHost host)
             }
             var bar = bars[i];
             if (shown.Bar is null || shown.Bar.Content != bar.Content) Render(shown, bar);
+            if (bar.Style.InTaskbar)
+            {
+                shown.Bar = bar;
+                Fit(shown);
+                continue;
+            }
+            if (shown.Taskbar != 0)
+            {
+                OverlayWindows.SetOwner(shown.Handle, shown.Taskbar = 0);
+                shown.Bar = null;
+            }
             var frame = bar.Frame;
             if (shown.Bar?.Frame != frame || !shown.Window.AppWindow.IsVisible)
             {
@@ -117,6 +137,52 @@ internal sealed class TopBars(GlideHost host)
             shown.Bar = bar;
         }
         UpdateLiveTimer();
+    }
+
+    /// <summary>
+    /// Sizes a bar in the taskbar to what it shows, so the rest of the taskbar still takes clicks.
+    /// Without room for everything, the least important items give way.
+    /// </summary>
+    private static void Fit(Shown shown)
+    {
+        if (shown.Bar is not { Style.InTaskbar: true } bar || shown.Window.Content is not Grid content || !OverlayWindows.Exists(shown.Handle)) return;
+        var space = bar.Frame;
+        var parts = content.Children.OfType<FrameworkElement>().SelectMany(c => c is Panel row ? row.Children.OfType<FrameworkElement>() : [c])
+            .Where(e => e.Tag is TopBarItem).ToDictionary(e => (TopBarItem)e.Tag);
+        foreach (var part in parts.Values) part.Visibility = Visibility.Visible;
+        double Width()
+        {
+            content.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Math.Ceiling(content.DesiredSize.Width * bar.Scale);
+        }
+        var width = Width();
+        foreach (var item in TopBarItems.FirstToGo)
+        {
+            if (width <= space.Width) break;
+            if (!parts.TryGetValue(item, out var part)) continue;
+            part.Visibility = Visibility.Collapsed;
+            width = Width();
+        }
+        width = Math.Min(width, space.Width);
+        var x = bar.Centered ? space.X + (space.Width - width) / 2 : space.X;
+        var frame = new RectInt32((int)x, (int)space.Y, (int)width, (int)space.Height);
+        if (shown.Taskbar != bar.Taskbar) OverlayWindows.SetOwner(shown.Handle, shown.Taskbar = bar.Taskbar);
+        var window = shown.Window.AppWindow;
+        if (window.IsVisible && window.Position == new PointInt32(frame.X, frame.Y) && window.Size == new SizeInt32(frame.Width, frame.Height)) return;
+        window.MoveAndResize(frame);
+        window.Show(activateWindow: false);
+        OverlayWindows.HideBorder(shown.Handle);
+    }
+
+    /// <summary>Fits the bar again once the figures changing now are all in.</summary>
+    private static void FitSoon(Shown shown)
+    {
+        if (shown.Fitting || shown.Bar is not { Style.InTaskbar: true }) return;
+        shown.Fitting = shown.Window.DispatcherQueue.TryEnqueue(() =>
+        {
+            shown.Fitting = false;
+            Fit(shown);
+        });
     }
 
     public void Close()
@@ -136,21 +202,27 @@ internal sealed class TopBars(GlideHost host)
         _ => systemDark ??= SystemIsDark(),
     };
 
-    private static bool SystemIsDark()
+    /// <summary>Windows' mode: the taskbar's own for a bar in there, else the one for apps.</summary>
+    private bool SystemIsDark()
     {
+        var mode = current.Any(b => b.Style.InTaskbar) ? "SystemUsesLightTheme" : "AppsUseLightTheme";
         using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
-        return key?.GetValue("AppsUseLightTheme") is not int light || light == 0;
+        return key?.GetValue(mode) is not int light || light == 0;
     }
 
     private void Render(Shown shown, TopBar bar)
     {
         var style = bar.Style;
-        var dark = IsDark(style.Theme);
+        // On the taskbar's background only its own mode is readable.
+        if (shown.Backdrop?.Clear != style.InTaskbar) systemDark = null;
+        var dark = IsDark(style.InTaskbar ? BarTheme.System : style.Theme);
         var palette = dark ? darkPalette : lightPalette;
-        if (shown.Backdrop != (style.Translucent, dark))
+        if (shown.Backdrop != (style.Translucent, dark, style.InTaskbar))
         {
-            shown.Window.SystemBackdrop = style.Translucent ? new BarBackdrop(dark) : null;
-            shown.Backdrop = (style.Translucent, dark);
+            if (style.InTaskbar) ClearBackdrop.Prepare(shown.Handle);
+            shown.Window.SystemBackdrop = style.InTaskbar ? new ClearBackdrop() : style.Translucent ? new BarBackdrop(dark) : null;
+            shown.Backdrop = (style.Translucent, dark, style.InTaskbar);
+            OverlayWindows.SetRounded(shown.Handle, !style.InTaskbar);
         }
         zoom = style.Size.Height() / TopBarSize.Medium.Height();
         var accent = Accent(style);
@@ -159,13 +231,15 @@ internal sealed class TopBars(GlideHost host)
         var grid = new Grid
         {
             RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light,
-            Padding = new Thickness(Inset),
+            // In the taskbar, as tall as what Windows highlights in there.
+            Padding = style.InTaskbar ? new Thickness(0, 8, 0, 8) : new Thickness(Inset),
             ColumnSpacing = GroupSpacing,
-            Background = style.Translucent ? new SolidColorBrush(Colors.Transparent) : new SolidColorBrush(palette.Background),
+            Background = style.Translucent || style.InTaskbar ? new SolidColorBrush(Colors.Transparent) : new SolidColorBrush(palette.Background),
             ColumnDefinitions =
             {
                 new ColumnDefinition { Width = GridLength.Auto },
-                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                // In the taskbar the window is as wide as its content (see Fit), with nothing left over to share out.
+                new ColumnDefinition { Width = style.InTaskbar ? GridLength.Auto : new GridLength(1, GridUnitType.Star) },
                 new ColumnDefinition { Width = GridLength.Auto },
             },
         };
@@ -207,6 +281,8 @@ internal sealed class TopBars(GlideHost host)
         {
             var app = Label(bar.FocusedApp ?? "", bar.IsFocused ? palette.Text : palette.Secondary);
             app.TextTrimming = TextTrimming.CharacterEllipsis;
+            app.Tag = TopBarItem.FocusedApp;
+            if (style.InTaskbar) app.MaxWidth = 200;
             Grid.SetColumn(app, 1);
             grid.Children.Add(app);
         }
@@ -315,6 +391,8 @@ internal sealed class TopBars(GlideHost host)
         }
         Grid.SetColumn(right, 2);
         grid.Children.Add(right);
+        // Text measures as nothing until it's loaded, so the bar takes its real width then.
+        if (style.InTaskbar) grid.Loaded += (_, _) => FitSoon(shown);
         shown.Window.Content = grid;
     }
 
@@ -1282,7 +1360,11 @@ internal sealed class TopBars(GlideHost host)
     {
         live[item] = (text, tip, color, glyph);
         foreach (var shown in windows)
-            if (shown.Live.TryGetValue(item, out var shownItem)) ShowLive(shownItem, item);
+            if (shown.Live.TryGetValue(item, out var shownItem))
+            {
+                ShowLive(shownItem, item);
+                FitSoon(shown);
+            }
     }
 
     private void ShowLive((TextBlock Text, FontIcon? Icon, FrameworkElement Root) shown, TopBarItem item)
@@ -1363,6 +1445,65 @@ internal sealed class TopBars(GlideHost host)
     }
 
     private static bool IsDarkElement(FrameworkElement element) => element.RequestedTheme == ElementTheme.Dark;
+
+    /// <summary>No backdrop at all: what's behind the window (the taskbar) shows through.</summary>
+    private sealed class ClearBackdrop : SystemBackdrop
+    {
+        private static Windows.UI.Composition.Compositor? compositor;
+        private static nint queue;
+        private static readonly SubclassProcedure erase = Erase;
+
+        /// <summary>Lets the window's own surface be see-through, and keeps Windows from painting it black.</summary>
+        public static void Prepare(nint window)
+        {
+            var nowhere = CreateRectRgn(-2, -2, -1, -1);
+            var blur = new BlurBehind { Flags = 3 /* DWM_BB_ENABLE | DWM_BB_BLURREGION */, Enable = 1, Region = nowhere };
+            DwmEnableBlurBehindWindow(window, ref blur);
+            DeleteObject(nowhere);
+            SetWindowSubclass(window, erase, 1, 0);
+        }
+
+        protected override void OnTargetConnected(ICompositionSupportsSystemBackdrop target, XamlRoot xamlRoot)
+        {
+            base.OnTargetConnected(target, xamlRoot);
+            if (compositor is null)
+            {
+                // Windows' own compositor needs Windows' own dispatcher queue on this thread, besides WinUI's.
+                if (Windows.System.DispatcherQueue.GetForCurrentThread() is null)
+                    CreateDispatcherQueueController(new QueueOptions { Size = 12, ThreadType = 2, Apartment = 2 }, out queue);
+                compositor = new Windows.UI.Composition.Compositor();
+            }
+            target.SystemBackdrop = compositor.CreateColorBrush(Color.FromArgb(0, 0, 0, 0));
+        }
+
+        protected override void OnTargetDisconnected(ICompositionSupportsSystemBackdrop target)
+        {
+            base.OnTargetDisconnected(target);
+            target.SystemBackdrop = null;
+        }
+
+        private static nint Erase(nint window, uint message, nint wParam, nint lParam, nuint id, nuint data)
+        {
+            if (message != 0x0014 /* WM_ERASEBKGND */) return DefSubclassProc(window, message, wParam, lParam);
+            GetClientRect(window, out var area);
+            FillRect(wParam, ref area, GetStockObject(4 /* BLACK_BRUSH: see-through here */));
+            return 1;
+        }
+
+        private delegate nint SubclassProcedure(nint window, uint message, nint wParam, nint lParam, nuint id, nuint data);
+        private struct BlurBehind { public uint Flags; public int Enable; public nint Region; public int Maximized; }
+        private struct QueueOptions { public int Size, ThreadType, Apartment; }
+        private struct Area { public int Left, Top, Right, Bottom; }
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")] private static extern int DwmEnableBlurBehindWindow(nint window, ref BlurBehind blur);
+        [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+        [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern bool DeleteObject(nint handle);
+        [System.Runtime.InteropServices.DllImport("gdi32.dll")] private static extern nint GetStockObject(int index);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern bool GetClientRect(nint window, out Area area);
+        [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int FillRect(nint context, ref Area area, nint brush);
+        [System.Runtime.InteropServices.DllImport("comctl32.dll")] private static extern bool SetWindowSubclass(nint window, SubclassProcedure procedure, nuint id, nuint data);
+        [System.Runtime.InteropServices.DllImport("comctl32.dll")] private static extern nint DefSubclassProc(nint window, uint message, nint wParam, nint lParam);
+        [System.Runtime.InteropServices.DllImport("coremessaging.dll")] private static extern int CreateDispatcherQueueController(QueueOptions options, out nint controller);
+    }
 
     /// <summary>Acrylic that stays acrylic: the bar is never the active window, and the standard backdrop goes solid when inactive.</summary>
     private sealed class BarBackdrop(bool dark) : SystemBackdrop

@@ -119,6 +119,20 @@ internal sealed class WindowManager : IDisposable
     /// <summary>Where the top bars go and what they show; an empty list hides them.</summary>
     public event Action<IReadOnlyList<TopBar>>? TopBarsChanged;
 
+    /// <summary>The monitors whose bar goes in the taskbar; none when it goes elsewhere. Raised with every refresh of the bars.</summary>
+    public event Action<IReadOnlySet<string>>? BarsInTaskbar;
+
+    private IReadOnlyDictionary<string, TaskbarPlace> taskbarPlaces = new Dictionary<string, TaskbarPlace>();
+
+    /// <summary>Where a bar in the taskbar goes on each monitor; none on one whose taskbar is hidden or full.</summary>
+    public void SetTaskbarPlaces(IReadOnlyDictionary<string, TaskbarPlace> places)
+    {
+        taskbarPlaces = places;
+        RefreshTopBars();
+    }
+
+    private bool InTaskbar => settings.TopBarPosition == TopBarPosition.Taskbar;
+
     public IReadOnlyList<int> WorkspacesInUse => displays.Count == 0 ? [1] : [.. spaces.Occupied.Append(spaces.ActiveIndex).Distinct().Order().Select(i => i + 1)];
 
     /// <summary>For the tray menu: the focused monitor's workspaces in use (and the active one), with how many windows each holds.</summary>
@@ -481,7 +495,7 @@ internal sealed class WindowManager : IDisposable
     private void Announce(string message, bool explains = false)
     {
         var display = focused ?? displays[0];
-        if (!explains && HasTopBar(display) && display.Device != fullscreenDevice) return;
+        if (!explains && HasTopBar(display) && (!InTaskbar || taskbarPlaces.ContainsKey(display.Device)) && display.Device != fullscreenDevice) return;
         WorkspaceAnnounced?.Invoke(new WorkspaceAnnouncement(
             [.. spaces.Occupied.Append(spaces.ActiveIndex).Distinct().Order().Select(i => (i + 1, i == spaces.ActiveIndex))], message,
             display.WorkArea));
@@ -671,6 +685,7 @@ internal sealed class WindowManager : IDisposable
     /// <summary>Tells the app where the bars go and what they show: each monitor's workspaces, columns and windows.</summary>
     private void RefreshTopBars()
     {
+        BarsInTaskbar?.Invoke(IsEnabled && InTaskbar ? displays.Where(HasTopBar).Select(d => d.Device).ToHashSet() : []);
         var bars = new List<TopBar>();
         if (IsEnabled && settings.TopBar)
         {
@@ -679,6 +694,7 @@ internal sealed class WindowManager : IDisposable
             {
                 CalendarLinks = [.. settings.CalendarLinks.Where(l => !string.IsNullOrWhiteSpace(l)).Select(l => l.Trim())],
                 Bluetooth = settings.TopBarBluetooth,
+                InTaskbar = InTaskbar,
             };
             fullscreenDevice = FullscreenDevice();
             foreach (var display in displays)
@@ -693,6 +709,12 @@ internal sealed class WindowManager : IDisposable
                 var height = Math.Round(settings.TopBarSize.Height() * display.Monitor.Scale);
                 var y = settings.TopBarPosition == TopBarPosition.Bottom ? area.MaxY - gap - height : area.Y + gap;
                 var frame = new Rect(area.X + gap, y, Math.Max(area.Width - 2 * gap, height), height);
+                TaskbarPlace? place = null;
+                if (InTaskbar)
+                {
+                    if (!taskbarPlaces.TryGetValue(display.Device, out place)) continue;
+                    frame = place.Space.Frame;
+                }
                 var focusedColumn = strip.FocusedWindow is { } focusedWindow && strip.Location(focusedWindow) is (int column, _) ? column : -1;
 
                 IReadOnlyList<(WindowId, bool, bool)> columns = [];
@@ -725,6 +747,8 @@ internal sealed class WindowManager : IDisposable
                     columns, windows, layout, display == (focused ?? displays[0]), app)
                 {
                     Tiles = tiles,
+                    Centered = place?.Space.Centered ?? false,
+                    Taskbar = place?.Taskbar ?? 0,
                     Mode = workspace.Layout,
                     TiledColumns = workspace.TiledColumns,
                     Aspect = workspace.Viewport.Height > 0 ? Math.Round(workspace.Viewport.Width / workspace.Viewport.Height, 2) : 16 / 9.0,
@@ -1331,11 +1355,11 @@ internal sealed class WindowManager : IDisposable
         return changed;
     }
 
-    /// <summary>Where a monitor's columns go: its work area, less the bar when that's on.</summary>
+    /// <summary>Where a monitor's columns go: its work area, less the bar when that's on (in the taskbar it takes no room).</summary>
     private Rect TilingArea(Display display)
     {
         var area = display.WorkArea;
-        if (!HasTopBar(display)) return area;
+        if (!HasTopBar(display) || InTaskbar) return area;
         var reserved = Math.Min(TopBarReserved(display), area.Height / 2);
         return settings.TopBarPosition == TopBarPosition.Bottom
             ? new Rect(area.X, area.Y, area.Width, area.Height - reserved)
@@ -1674,13 +1698,15 @@ public sealed record TopBarStyle(IReadOnlySet<TopBarItem> Items, IReadOnlyList<T
     public IReadOnlyList<string> CalendarLinks { get; init; } = [];
     /// <summary>Bluetooth devices as icons or names; changing it doesn't draw the bars again.</summary>
     public BluetoothLabel Bluetooth { get; init; }
+    /// <summary>In the taskbar's free space, on the taskbar's own background.</summary>
+    public bool InTaskbar { get; init; }
 
     public bool Shows(TopBarItem item) => Items.Contains(item);
 
     /// <summary>The items shown in one group (0 left, 2 right), in their order.</summary>
     public IEnumerable<TopBarItem> Shown(int group) => Order.Where(i => i.Group() == group && Items.Contains(i));
 
-    public override string ToString() => $"{string.Join(",", Items.Order())};{string.Join(",", Order)};{Size};{Theme};{Translucent};{AccentRgb}";
+    public override string ToString() => $"{string.Join(",", Items.Order())};{string.Join(",", Order)};{Size};{Theme};{Translucent};{AccentRgb};{InTaskbar}";
 }
 
 /// <summary>
@@ -1697,6 +1723,9 @@ public sealed record TopBar(string Device, Rect Frame, double Scale, TopBarStyle
 {
     /// <summary>In the tiled layout, each tile as a share of the screen (0…1), for the map; empty when scrolling.</summary>
     public IReadOnlyList<(WindowId Window, Rect Frame, bool Focused)> Tiles { get; init; } = [];
+    /// <summary>In the taskbar: whether the bar sits in the middle of its frame or at its left, and the taskbar's window.</summary>
+    public bool Centered { get; init; }
+    public nint Taskbar { get; init; }
     public LayoutMode Mode { get; init; }
     public int TiledColumns { get; init; }
     /// <summary>The screen's width over its height, for drawing the tiles' map in its shape.</summary>

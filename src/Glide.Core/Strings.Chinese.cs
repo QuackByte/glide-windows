@@ -373,5 +373,7 @@ public static partial class Strings
         ["An icon of what each device is (headphones, a mouse, a keyboard…), or its name. Both with the battery, when the device reports it."] = "表示每个设备类型的图标（耳机、鼠标、键盘…），或其名称。两者都会显示设备报告的电量。",
         ["Calendar links"] = "日历链接",
         ["Besides the calendars of accounts added to Windows. Paste a calendar's address in iCal format: in Google Calendar, its settings › Integrate calendar › Secret address; in Outlook on the web, Settings › Calendar › Shared calendars › Publish a calendar. Glide reads them from this PC every 10 minutes."] = "作为添加到 Windows 的帐户日历的补充。粘贴 iCal 格式的日历地址：在 Google 日历中，进入该日历的设置 › 集成日历 › 私密地址；在网页版 Outlook 中，进入设置 › 日历 › 共享日历 › 发布日历。Glide 每 10 分钟从这台电脑读取一次。",
+        ["In the taskbar"] = "在任务栏中",
+        ["In the taskbar, it uses the free space: left of the icons when they're centered, or between them and the tray. Windows then get the whole screen, and what doesn't fit steps aside."] = "在任务栏中时使用空闲位置：图标居中时位于其左侧，否则位于图标与托盘之间。窗口可使用整个屏幕，放不下的项目会自动隐藏。",
     };
 }
