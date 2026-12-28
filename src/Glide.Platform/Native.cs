@@ -311,9 +311,10 @@ internal static unsafe class Native
 
     /// <summary>
     /// Places a window so its visible frame lands on <paramref name="frame"/>. Asynchronous, so a
-    /// hung app can't stall Glide.
+    /// hung app can't stall Glide. <paramref name="clip"/> is the part of the frame to leave showing
+    /// (screen pixels); null shows the whole window.
     /// </summary>
-    public static void SetVisibleFrame(HWND hwnd, Rect frame, Borders borders)
+    public static void SetVisibleFrame(HWND hwnd, Rect frame, Borders borders, Rect? clip = null)
     {
         var flags = SET_WINDOW_POS_FLAGS.SWP_NOZORDER | SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_NOOWNERZORDER
                     | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS;
@@ -321,7 +322,45 @@ internal static unsafe class Native
             (int)Math.Round(frame.X) - borders.Left, (int)Math.Round(frame.Y) - borders.Top,
             (int)Math.Round(frame.Width) + borders.Left + borders.Right, (int)Math.Round(frame.Height) + borders.Top + borders.Bottom,
             flags);
+        Clip(hwnd, frame, borders, clip);
     }
+
+    /// <summary>Windows Glide has cut down with a window region; they get it taken off once they're whole again.</summary>
+    private static readonly HashSet<nint> clipped = [];
+
+    /// <summary>
+    /// Cuts a window down to <paramref name="clip"/>, the part of its visible frame that's on its own
+    /// monitor. Windows has no screen edge, so without this a column sliding off a monitor onto its
+    /// neighbour shows up there too.
+    /// </summary>
+    private static void Clip(HWND hwnd, Rect frame, Borders borders, Rect? clip)
+    {
+        // Window regions are in the window's own coordinates, which start at its rectangle, invisible borders included.
+        var left = (int)Math.Round(frame.X) - borders.Left;
+        var top = (int)Math.Round(frame.Y) - borders.Top;
+        var handle = (nint)hwnd.Value;
+        if (clip is not { } part)
+        {
+            lock (clipped)
+                if (clipped.Remove(handle)) SetWindowRgn(handle, 0, true);
+            return;
+        }
+        var region = CreateRectRgn((int)Math.Round(part.X) - left, (int)Math.Round(part.Y) - top,
+            (int)Math.Round(part.X + part.Width) - left, (int)Math.Round(part.Y + part.Height) - top);
+        if (region == 0) return;
+        // The window takes over the region when this works; otherwise it's Glide's to throw away.
+        lock (clipped) clipped.Add(handle);
+        if (!SetWindowRgn(handle, region, false)) DeleteObject(region);
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowRgn(nint hwnd, nint region, bool redraw);
+
+    [DllImport("gdi32.dll")]
+    private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+
+    [DllImport("gdi32.dll")]
+    private static extern bool DeleteObject(nint handle);
 
     /// <summary>
     /// Takes a window out of the maximized or snapped state without activating it. Windows keeps a

@@ -15,7 +15,8 @@ namespace Glide.Platform;
 /// Each monitor has its own strip and its own nine workspaces, like niri. Shortcuts act on the
 /// focused monitor (the focused window's, else the pointer's); new windows join the monitor they
 /// open on. Nothing is left overlapping a neighbouring monitor: columns that would park or peek
-/// across a shared edge wait hidden instead.
+/// across a shared edge wait hidden instead, and a column sliding off a shared edge is cut back to
+/// its own monitor until it is back on it.
 /// </remarks>
 internal sealed class WindowManager : IDisposable
 {
@@ -29,6 +30,8 @@ internal sealed class WindowManager : IDisposable
     /// <summary>The top bar's height, in pixels at 100% scaling.</summary>
     /// <summary>How far one wheel notch moves the strip, as a share of the screen.</summary>
     private const double NotchFraction = 0.12;
+    /// <summary>How long one wheel notch glides over; a notch that follows retargets the glide mid-flight.</summary>
+    private const double WheelStepDuration = 0.1;
     private static readonly string snapshotPath = Path.Combine(Settings.Directory, "layouts.json");
     private static readonly string memoryPath = Path.Combine(Settings.Directory, "memory.json");
 
@@ -67,8 +70,11 @@ internal sealed class WindowManager : IDisposable
     /// <summary>Tiled windows showing full screen (F11, a video): left where they are, without ring, dimming or tab bar, until they come back.</summary>
     private readonly HashSet<WindowId> fullscreen = [];
 
-    private Dictionary<WindowId, (Rect From, Rect To)> motions = [];
+    /// <summary>Windows in flight: from where, to where, and the out-of-sight spot a window leaving
+    /// the strip parks in once its slide ends.</summary>
+    private Dictionary<WindowId, (Rect From, Rect To, Rect? ParkAt, Display Owner)> motions = [];
     private long animationStart;
+    private double animationDuration = FrameAnimation.DefaultDuration;
     private bool timerResolutionRaised;
 
     /// <summary>Glide just focused this window; ignore other foreground changes until the deadline.</summary>
@@ -547,9 +553,8 @@ internal sealed class WindowManager : IDisposable
         var display = DisplayNamed(Native.MonitorAtCursor());
         var workspace = display.Spaces.Active;
         if (workspace.Strip.IsEmpty) return;
-        FinishAnimations();
         workspace.Scroll(notches * workspace.UsableWidth * NotchFraction);
-        Layout(animate: false);
+        Layout(duration: WheelStepDuration);
         window.StopTimer(WheelTimer);
         window.StartTimer(WheelTimer, 220, () =>
         {
@@ -1454,16 +1459,24 @@ internal sealed class WindowManager : IDisposable
     private bool CrossesIntoAnotherMonitor(Rect frame, Display own) =>
         MonitorGeometry.ShowsOnAnother(frame, displays.IndexOf(own), [.. displays.Select(d => d.Monitor.Bounds)]);
 
+    /// <summary>
+    /// The part of a frame to leave showing when it reaches onto a neighbouring monitor. Windows has no
+    /// screen edge, so a column sliding out over a shared edge would show on the next monitor too; it is
+    /// cut back to its own monitor for as long as it's partly off it.
+    /// </summary>
+    private Rect? ClipToOwnMonitor(Rect frame, Display own) => displays.Count > 1
+        ? MonitorGeometry.PartOnOwn(frame, displays.IndexOf(own), [.. displays.Select(d => d.Monitor.Bounds)]) : null;
+
     // Layout
 
     /// <summary>Sends every tiled window to its slot; hidden ones wait out of sight.</summary>
-    private void Layout(bool animate = true, int pass = 0)
+    private void Layout(bool animate = true, int pass = 0, double duration = FrameAnimation.DefaultDuration)
     {
         if (!IsEnabled || displays.Count == 0) return;
         animate &= settings.Animate;
         var progress = AnimationProgress();
         var spot = HiddenSpot();
-        var next = new Dictionary<WindowId, (Rect From, Rect To)>();
+        var next = new Dictionary<WindowId, (Rect From, Rect To, Rect? ParkAt, Display Owner)>();
 
         foreach (var display in displays)
         {
@@ -1476,24 +1489,31 @@ internal sealed class WindowManager : IDisposable
                 {
                     var id = placement.Window;
                     var hwnd = Native.Hwnd(id);
-                    var isHidden = !active || placement.Visibility == Visibility.HiddenTab
-                        || (displays.Count > 1 && placement.Visibility is not Visibility.Visible && CrossesIntoAnotherMonitor(placement.Frame, display));
+                    // Only a parked column hides at a shared edge: its sliver would sit here and its body on the
+                    // neighbour. A column that is partly on this monitor stays, cut back to this monitor.
+                    var crosses = active && placement.Visibility is (Visibility.ParkedLeft or Visibility.ParkedRight)
+                        && displays.Count > 1 && CrossesIntoAnotherMonitor(placement.Frame, display);
+                    var isHidden = crosses || !active || placement.Visibility == Visibility.HiddenTab;
                     var to = isHidden ? new Rect(spot, placement.Frame.Size) : placement.Frame;
                     var wasHidden = isHidden ? !hidden.Add(id) : hidden.Remove(id);
                     // Full screen stays full screen while it's showing; going out of sight ends it.
                     if (fullscreen.Contains(id) && (!isHidden || !fullscreen.Remove(id))) continue;
                     if (placed.TryGetValue(id, out var last) && last == to && !motions.ContainsKey(id)) continue;
 
-                    var from = motions.TryGetValue(id, out var motion) ? FrameAnimation.Frame(motion.From, motion.To, progress)
+                    var inFlight = motions.TryGetValue(id, out var motion);
+                    var from = inFlight ? FrameAnimation.Frame(motion.From, motion.To, progress)
                         : placed.TryGetValue(id, out last) ? last : Native.VisibleFrame(hwnd);
                     Native.Unmaximize(hwnd);
                     var windowBorders = borders[id] = Native.BordersOf(hwnd);
                     placed[id] = to;
-                    // Hidden windows jump; tabs switch in place rather than sliding in from the corner.
-                    if (animate && !isHidden && !wasHidden && from is { } start && FrameAnimation.ShouldAnimate(start, to, viewport))
-                        next[id] = (start, to);
+                    // Hidden windows jump, and tabs switch in place rather than sliding in from the corner.
+                    // A column leaving for another monitor is the exception: it slides to where it would
+                    // show, then parks out of sight once the slide ends.
+                    var destination = crosses ? placement.Frame : to;
+                    if (animate && (!isHidden || crosses) && (!wasHidden || inFlight) && from is { } start && FrameAnimation.ShouldAnimate(start, destination, viewport))
+                        next[id] = (start, destination, isHidden ? to : null, display);
                     else
-                        Native.SetVisibleFrame(hwnd, to, windowBorders);
+                        Native.SetVisibleFrame(hwnd, to, windowBorders, isHidden ? null : ClipToOwnMonitor(to, display));
                 }
             }
         }
@@ -1502,6 +1522,7 @@ internal sealed class WindowManager : IDisposable
         if (motions.Count > 0)
         {
             animationStart = Stopwatch.GetTimestamp();
+            animationDuration = duration;
             StartAnimationTimer();
             AnimationTick();
         }
@@ -1521,7 +1542,7 @@ internal sealed class WindowManager : IDisposable
         });
         // Check where windows landed once they've had time to get there.
         window.StopTimer(SettleTimer);
-        window.StartTimer(SettleTimer, (uint)(FrameAnimation.DefaultDuration * 1000) + 150, () =>
+        window.StartTimer(SettleTimer, (uint)(animationDuration * 1000) + 150, () =>
         {
             window.StopTimer(SettleTimer);
             Settle(pass);
@@ -1573,16 +1594,21 @@ internal sealed class WindowManager : IDisposable
     }
 
     private double AnimationProgress() =>
-        motions.Count == 0 ? 1 : Stopwatch.GetElapsedTime(animationStart).TotalSeconds / FrameAnimation.DefaultDuration;
+        motions.Count == 0 ? 1 : Stopwatch.GetElapsedTime(animationStart).TotalSeconds / animationDuration;
 
     private void AnimationTick()
     {
         var progress = AnimationProgress();
-        foreach (var (id, (from, to)) in motions)
-            Native.SetVisibleFrame(Native.Hwnd(id), FrameAnimation.Frame(from, to, progress), borders.GetValueOrDefault(id));
+        foreach (var (id, (from, to, _, owner)) in motions)
+        {
+            var frame = FrameAnimation.Frame(from, to, progress);
+            Native.SetVisibleFrame(Native.Hwnd(id), frame, borders.GetValueOrDefault(id), ClipToOwnMonitor(frame, owner));
+        }
         if (currentTabBars.Count > 0) RefreshTabBars();
         if (progress >= 1)
         {
+            foreach (var (id, (_, _, parkAt, _)) in motions)
+                if (parkAt is { } park) Native.SetVisibleFrame(Native.Hwnd(id), park, borders.GetValueOrDefault(id));
             motions = [];
             StopAnimationTimer();
             UpdateFocusRing();
@@ -1591,7 +1617,11 @@ internal sealed class WindowManager : IDisposable
 
     private void FinishAnimations()
     {
-        foreach (var (id, (_, to)) in motions) Native.SetVisibleFrame(Native.Hwnd(id), to, borders.GetValueOrDefault(id));
+        foreach (var (id, (_, to, parkAt, owner)) in motions)
+        {
+            var frame = parkAt ?? to;
+            Native.SetVisibleFrame(Native.Hwnd(id), frame, borders.GetValueOrDefault(id), parkAt is null ? ClipToOwnMonitor(frame, owner) : null);
+        }
         motions = [];
         StopAnimationTimer();
     }

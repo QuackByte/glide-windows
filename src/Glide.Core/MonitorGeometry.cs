@@ -16,6 +16,14 @@ public static class MonitorGeometry
         Enumerable.Range(0, monitors.Count).Any(i => i != own && monitors[i].Intersection(frame) is { Width: > 1, Height: > 1 });
 
     /// <summary>
+    /// The part of a frame to leave showing when it reaches onto a monitor other than its own: a window
+    /// sliding off one monitor would otherwise show up on the next, as Windows has no screen edge.
+    /// Null when the whole frame is on its own monitor.
+    /// </summary>
+    public static Rect? PartOnOwn(Rect frame, int own, IReadOnlyList<Rect> monitors) =>
+        ShowsOnAnother(frame, own, monitors) ? frame.Intersection(monitors[own]) : null;
+
+    /// <summary>
     /// Where hidden windows wait: a pixel in from the bottom-right corner of the whole desktop,
     /// so at most a dot shows (usually under the taskbar).
     /// </summary>
