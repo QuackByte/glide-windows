@@ -30,6 +30,16 @@ public class MonitorGeometryTests
     }
 
     [Fact]
+    public void WindowsCrossingAnEdgeAreCutBackToTheirOwnMonitor()
+    {
+        // Half a column off the right monitor's left edge: only the part on that monitor shows.
+        Assert.Equal(new Rect(1920, 12, 300, 1056),
+            MonitorGeometry.PartOnOwn(new Rect(1620, 12, 600, 1056), 1, monitors));
+        // A frame on its own monitor needs no cut.
+        Assert.Null(MonitorGeometry.PartOnOwn(new Rect(12, 12, 588, 1056), 0, monitors));
+    }
+
+    [Fact]
     public void HiddenWindowsWaitAtTheDesktopsBottomRightCorner()
     {
         Assert.Equal(new Point(4479, 1239), MonitorGeometry.HiddenSpot(monitors));
